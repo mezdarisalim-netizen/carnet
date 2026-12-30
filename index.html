@@ -2,6 +2,8 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://ezgnbwkjgteitvkkznvp.supabase.co; connect-src 'self' https://ezgnbwkjgteitvkkznvp.supabase.co; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Carnet Maison</title>
 <style>
@@ -230,6 +232,7 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <button type="button" id="incomes">Ressources du foyer</button>
 <label class="check"><input type="checkbox" id="hideIncome">Masquer les ressources</label>
 <label class="check"><input type="checkbox" id="hideSaving">Masquer le mis de côté</label>
+<button type="button" id="people" hidden>Membres du foyer</button>
 <button type="button" id="notify" hidden>Activer les notifications</button>
 <button type="button" id="invite" hidden>Inviter un membre</button>
 <button type="button" id="lockButton">Activer un code</button>
@@ -363,6 +366,12 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <div class="actions"><button type="button" data-close="income">Annuler</button><button class="primary" id="incomeSubmit">Enregistrer</button></div>
 <div class="actions"><button type="button" class="bad" id="incomeDelete">Supprimer</button></div>
 </form></dialog>
+<dialog id="peopleBox">
+<h3>Membres du foyer</h3>
+<div id="peopleList"></div>
+<p class="bad" id="peopleError" role="alert"></p>
+<div class="actions"><button type="button" id="peopleClose">Fermer</button></div>
+</dialog>
 <dialog id="detailBox">
 <h3 id="detailTitle"></h3>
 <p class="mute" id="detailInfo"></p>
@@ -376,6 +385,6 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <script src="cloud.js"></script>
 <script src="app.js"></script>
 <script src="lock.js"></script>
-<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js"); navigator.storage?.persist?.();</script>
+<script src="boot.js"></script>
 </body>
 </html>

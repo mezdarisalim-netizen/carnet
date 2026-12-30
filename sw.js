@@ -1,6 +1,6 @@
 "use strict";
-const CACHE = "carnet-cloud-v16";
-const FILES = ["./", "index.html", "app.js", "lock.js", "supabase.js", "config.js", "cloud.js", "push.js", "manifest.webmanifest", "icon-180.png", "logo.png", "icon-512.png"];
+const CACHE = "carnet-cloud-v17";
+const FILES = ["./", "index.html", "app.js", "lock.js", "supabase.js", "config.js", "cloud.js", "push.js", "boot.js", "manifest.webmanifest", "icon-180.png", "logo.png", "icon-512.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));

@@ -26,11 +26,21 @@
   }
 
   const forget = () => [CACHE_KEY, HOME_KEY].forEach(key => localStorage.removeItem(key));
+  // Rien de personnel ne doit rester pour le compte suivant sur le même appareil (le code de verrouillage reste).
+  const forgetUser = () => {
+    forget();
+    const keys = ["carnet-prefs", "carnet-prefs-dirty", "carnet-unit", "carnet-hide-income", "carnet-hide-saving", "carnet-hidden", "carnet-payer", "carnet-category"];
+    if (localStorage.getItem("carnet-migrated")) keys.push("carnet-v2", "carnet-maison");
+    keys.forEach(key => localStorage.removeItem(key));
+  };
+  const strong = password => password.length >= 12 && /[a-zA-Z]/.test(password) && /\d/.test(password);
+  const RULE = "Saisissez deux fois le même mot de passe : 12 caractères minimum, avec lettres et chiffres.";
 
   const readHousehold = async () => {
     if (!navigator.onLine) return JSON.parse(localStorage.getItem(HOME_KEY) ?? "null");
     const home = check(await client.rpc("my_household"))[0] ?? null;
     if (home) localStorage.setItem(HOME_KEY, JSON.stringify(home));
+    else forget();
     return home;
   };
 
@@ -84,8 +94,8 @@
     byId("passwordForm").addEventListener("submit", async event => {
       event.preventDefault();
       const password = byId("newPassword").value, error = byId("passwordError");
-      if (password.length < 8 || password !== byId("newConfirm").value) {
-        error.textContent = "Saisissez deux fois le même mot de passe, 8 caractères minimum.";
+      if (!strong(password) || password !== byId("newConfirm").value) {
+        error.textContent = RULE;
         return;
       }
       byId("passwordSubmit").disabled = true;
@@ -100,9 +110,12 @@
     });
 
     const enter = async () => {
+      const email = (await client.auth.getSession()).data.session?.user.email;
+      const previous = localStorage.getItem(EMAIL_KEY);
+      if (email && previous && previous !== email) forgetUser();
       household = await readHousehold();
       const code = localStorage.getItem(INVITE_KEY);
-      if (!household && code) {
+      if (!household && code && confirm("Rejoindre le foyer de cette invitation ? N'acceptez que si elle vient d'un proche.")) {
         const { error } = await client.rpc("join_household", { invitation_code: code });
         localStorage.removeItem(INVITE_KEY);
         if (error) homeMessage.textContent = error.message;
@@ -117,9 +130,8 @@
       localStorage.removeItem(INVITE_KEY);
       screen.hidden = true;
       byId("logout").hidden = false;
+      byId("people").hidden = false;
       byId("invite").hidden = !household.is_owner;
-      const { data: current } = await client.auth.getSession();
-      const email = current.session?.user.email;
       if (email) {
         localStorage.setItem(EMAIL_KEY, email);
         byId("profileEmail").textContent = email;
@@ -137,8 +149,8 @@
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const email = byId("email").value.trim(), password = byId("password").value;
-      if (creating && (password.length < 8 || password !== byId("confirm").value)) {
-        message.textContent = "Saisissez deux fois le même mot de passe, 8 caractères minimum.";
+      if (creating && (!strong(password) || password !== byId("confirm").value)) {
+        message.textContent = RULE;
         return;
       }
       byId("loginSubmit").disabled = true;
@@ -164,9 +176,10 @@
     });
 
     const signOut = async () => {
-      await window.carnetPush?.stop().catch(() => {});
+      // Sans service worker actif, l'arrêt des notifications ne doit pas bloquer la déconnexion.
+      await Promise.race([window.carnetPush?.stop().catch(() => {}), new Promise(done => setTimeout(done, 3000))]);
       await client.auth.signOut({ scope: "local" });
-      forget();
+      forgetUser();
       location.reload();
     };
     byId("logout").addEventListener("click", signOut);
@@ -181,6 +194,36 @@
       }
       byId("inviteBox").showModal();
     });
+    const showPeople = async () => {
+      const list = byId("peopleList"), error = byId("peopleError");
+      error.textContent = "";
+      list.replaceChildren();
+      const result = await client.rpc("household_people");
+      if (result.error) { error.textContent = "Liste indisponible : " + result.error.message; return; }
+      for (const person of result.data) {
+        const row = document.createElement("p"), name = document.createElement("span");
+        row.className = "between";
+        name.textContent = person.email + (person.is_owner ? " (créateur)" : "") + (person.is_me ? " - vous" : "");
+        row.append(name);
+        if (household.is_owner && !person.is_me) {
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "bad";
+          remove.textContent = "Retirer";
+          remove.addEventListener("click", async () => {
+            if (!confirm("Retirer " + person.email + " du foyer ?")) return;
+            const { error: refused } = await client.rpc("remove_member", { member: person.user_id });
+            await showPeople();
+            if (refused) error.textContent = refused.message;
+          });
+          row.append(remove);
+        }
+        list.append(row);
+      }
+    };
+    byId("people").addEventListener("click", () => { byId("peopleBox").showModal(); showPeople(); });
+    byId("peopleClose").addEventListener("click", () => byId("peopleBox").close());
+
     byId("inviteClose").addEventListener("click", () => byId("inviteBox").close());
     byId("inviteShare").addEventListener("click", async () => {
       const url = byId("inviteLink").value;
@@ -283,7 +326,12 @@
     delete: async id => { check(await client.storage.from("factures").remove([filePath(id)])); }
   };
 
-  const capabilities = { db: { collection: name => name === "items" ? shared : empty }, user: { id: async () => "cloud" }, assets };
+  const userSettings = {
+    load: async () => check(await client.from("user_settings").select("data").maybeSingle())?.data ?? null,
+    save: async data => { check(await client.from("user_settings").upsert({ data, updated_at: new Date().toISOString() })); }
+  };
+
+  const capabilities = { settings: userSettings, db: { collection: name => name === "items" ? shared : empty }, user: { id: async () => "cloud" }, assets };
 
   window.claude = { use: async name => { await session; return capabilities[name] ?? null; } };
 })();

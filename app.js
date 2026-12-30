@@ -7,7 +7,60 @@ const LEGACY_KEY = "carnet-maison";
 const docs = new Map();
 let store = null;
 let assets = null;
-let period = "month";
+// Réglages propres à chaque utilisateur, gardés sur l'appareil et synchronisés avec son compte.
+const PREFS_KEY = "carnet-prefs";
+const TABS = ["money", "budgets", "care", "report"];
+const cleanPrefs = p => ({
+  unit: p?.unit === "euro" ? "euro" : "percent",
+  period: p?.period === "week" ? "week" : "month",
+  tab: TABS.includes(p?.tab) ? p.tab : "money",
+  hideIncome: p?.hideIncome === true,
+  hideSaving: p?.hideSaving === true,
+  hidden: Array.isArray(p?.hidden) ? p.hidden.filter(id => typeof id === "string" && /^[\w-]{1,80}$/.test(id)).slice(0, 50) : [],
+  payer: typeof p?.payer === "string" ? p.payer.slice(0, 30) : "",
+  category: typeof p?.category === "string" ? p.category.slice(0, 80) : ""
+});
+function storedPrefs() {
+  const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
+  try {
+    const saved = JSON.parse(read(PREFS_KEY));
+    if (saved) return cleanPrefs(saved);
+    return cleanPrefs({
+      unit: read("carnet-unit"), hideIncome: read("carnet-hide-income") === "1", hideSaving: read("carnet-hide-saving") === "1",
+      hidden: JSON.parse(read("carnet-hidden") || "[]"), payer: read("carnet-payer"), category: read("carnet-category")
+    });
+  } catch { return cleanPrefs(); }
+}
+let prefs = storedPrefs();
+let settings = null;
+let saveTimer = 0;
+const keepLocal = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {} };
+const markDirty = dirty => { try { dirty ? localStorage.setItem("carnet-prefs-dirty", "1") : localStorage.removeItem("carnet-prefs-dirty"); } catch {} };
+async function pushPrefs() {
+  if (!settings) return;
+  try { await settings.save(prefs); markDirty(false); } catch {}
+}
+function savePrefs(change) {
+  prefs = cleanPrefs({ ...prefs, ...change });
+  keepLocal();
+  markDirty(true);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(pushPrefs, 600);
+}
+async function syncPrefs() {
+  if (!settings) return;
+  try {
+    let dirty = false;
+    try { dirty = !!localStorage.getItem("carnet-prefs-dirty"); } catch {}
+    const remote = await settings.load();
+    if (dirty || !remote) { await pushPrefs(); return; }
+    prefs = cleanPrefs(remote);
+    keepLocal();
+    applyPrefs();
+  } catch {}
+}
+
+let period = prefs.period;
 let offset = 0;
 const editing = { equipment: null, expense: null, category: null, income: null };
 
@@ -131,8 +184,10 @@ async function migrate(shared, personal) {
 
 async function connect() {
   const use = async name => window.claude?.use ? window.claude.use(name) : null;
-  const [db, user, files] = await Promise.all([use("db"), use("user"), use("assets")]);
+  const [db, user, files, userSettings] = await Promise.all([use("db"), use("user"), use("assets"), use("settings")]);
   assets = files;
+  settings = userSettings;
+  syncPrefs();
   $("invoiceLabel").hidden = !assets;
   const uid = user ? await user.id() : null;
   if (!db || !uid) {
@@ -446,7 +501,6 @@ function svg(tag, attributes) {
 }
 
 const COLORS = ["#4d9164", "#5283c8", "#c98443", "#8870c9", "#c1668f", "#4c9a9a", "#a5923e", "#c36b5e", "#6678cc", "#9c7b5b"];
-let hidden = new Set(readJson("carnet-hidden"));
 
 function renderDonut(lines) {
   const chips = $("chips");
@@ -455,11 +509,10 @@ function renderDonut(lines) {
     const chip = el("label", "", "chip");
     const box = el("input");
     box.type = "checkbox";
-    box.checked = !hidden.has(line.category.id);
+    box.checked = !prefs.hidden.includes(line.category.id);
     box.addEventListener("change", () => {
-      if (box.checked) hidden.delete(line.category.id);
-      else hidden.add(line.category.id);
-      try { localStorage.setItem("carnet-hidden", JSON.stringify([...hidden])); } catch {}
+      const others = prefs.hidden.filter(id => id !== line.category.id);
+      savePrefs({ hidden: box.checked ? others : [...others, line.category.id] });
       render();
     });
     const dot = el("span", "", "dot");
@@ -469,7 +522,7 @@ function renderDonut(lines) {
   });
   const slices = lines
     .map((line, i) => ({ name: line.category.name, id: line.category.id, value: line.spent, color: COLORS[i % COLORS.length] }))
-    .filter(x => x.value > 0 && !hidden.has(x.id));
+    .filter(x => x.value > 0 && !prefs.hidden.includes(x.id));
   const total = slices.reduce((sum, x) => sum + x.value, 0);
   $("donutTotal").textContent = euro(total);
   const pie = $("pie");
@@ -660,7 +713,7 @@ function groupNode(prefix, group, renderItem) {
 }
 
 function renderDebits() {
-  const month = todayIso().slice(0, 7);
+  const month = currentMonth();
   const list = all("fixed").filter(f => !lastMonth(f) || lastMonth(f) >= month).sort((a, b) => a.day - b.day);
   const box = $("fixedList");
   box.replaceChildren();
@@ -833,8 +886,7 @@ function editExpense(e) {
     options.push(group);
   }
   $("expenseCategory").replaceChildren(...options);
-  let payer = "", last = "";
-  try { payer = localStorage.getItem("carnet-payer") ?? ""; last = localStorage.getItem("carnet-category") ?? ""; } catch {}
+  const payer = prefs.payer, last = prefs.category;
   const categoryId = e?.categoryId ?? last;
   if ([...$("expenseCategory").options].some(o => o.value === categoryId)) $("expenseCategory").value = categoryId;
   $("amount").value = e ? (e.amount / 100).toFixed(2) : "";
@@ -852,7 +904,7 @@ function editExpense(e) {
   $("product").value = debit?.product ?? "";
   $("organism").value = debit?.organism ?? "";
   $("count").value = debit?.count ?? "";
-  $("stopFixed").hidden = !debit || (!!lastMonth(debit) && lastMonth(debit) <= todayIso().slice(0, 7));
+  $("stopFixed").hidden = !debit || (!!lastMonth(debit) && lastMonth(debit) <= currentMonth());
   applyMode();
 }
 
@@ -892,7 +944,7 @@ async function saveDebit(plan) {
   };
   if (plan && (!(doc.count >= 2) || !doc.product || !doc.organism)) { fail("expense", "Indiquez le nombre de prélèvements, le produit et l'organisme."); return; }
   if (!isDoc(doc)) { fail("expense", "Saisie incomplète ou invalide."); return; }
-  const month = todayIso().slice(0, 7);
+  const month = currentMonth();
   const changed = old && (old.amount !== doc.amount || old.categoryId !== doc.categoryId);
   const sameSchedule = old && old.start === doc.start && old.count === doc.count;
   if (changed && sameSchedule && old.start < month && (!lastMonth(old) || lastMonth(old) >= month)) {
@@ -917,7 +969,7 @@ async function saveDebit(plan) {
 $("expenseForm").addEventListener("submit", event => {
   event.preventDefault();
   if (!docs.has($("expenseCategory").value)) { fail("expense", "Choisissez une catégorie."); return; }
-  try { localStorage.setItem("carnet-payer", $("payer").value.trim()); localStorage.setItem("carnet-category", $("expenseCategory").value); } catch {}
+  savePrefs({ payer: $("payer").value.trim(), category: $("expenseCategory").value });
   if (mode() !== "once") { saveDebit(mode() === "installments"); return; }
   submit("expense", {
     kind: "expense", id: editing.expense ?? newId(), categoryId: $("expenseCategory").value,
@@ -961,7 +1013,7 @@ document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener(
 }));
 $("stopFixed").addEventListener("click", async () => {
   try {
-    await store.put({ ...docs.get(editing.expense), end: todayIso().slice(0, 7) });
+    await store.put({ ...docs.get(editing.expense), end: currentMonth() });
     closeForm("expense");
     say("Prélèvement arrêté après ce mois.");
   } catch { fail("expense", "Enregistrement impossible."); }
@@ -992,6 +1044,7 @@ const incomeFor = month => incomes()
 const shortMonth = month => parseIso(month + "-01").toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" });
 
 const openYearRows = new Set();
+const dayMonth = iso => parseIso(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 
 function renderIncomeList() {
   const rows = incomes().map(i => {
@@ -1010,11 +1063,9 @@ function renderIncomeList() {
 // null : on suit le mois affiché par défaut, comme l'onglet Dépenses.
 let reportMonth = null;
 const selectedReportMonth = () => reportMonth ?? currentMonth();
-const pref = key => { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } };
-const setPref = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const HIDDEN = "•••• €";
-const hideIncome = () => pref("carnet-hide-income") === "1";
-const hideSaving = () => pref("carnet-hide-saving") === "1";
+const hideIncome = () => prefs.hideIncome;
+const hideSaving = () => prefs.hideSaving;
 
 function renderReport() {
   renderIncomeList();
@@ -1109,7 +1160,7 @@ function renderForecast(income, expenses) {
 
 function renderFamilies(expenses, yearTotal, month) {
   $("yearTotal").textContent = "Total dépensé : " + euro(yearTotal);
-  const unit = pref("carnet-unit") === "euro" ? "euro" : "percent";
+  const unit = prefs.unit;
   document.querySelectorAll("[data-unit]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.unit === unit)));
   const spentIn = (list, ids) => list.filter(e => ids.includes(e.categoryId)).reduce((s, e) => s + e.amount, 0);
   const monthList = expensesWith([month]).filter(e => monthOf(e) === month);
@@ -1121,8 +1172,8 @@ function renderFamilies(expenses, yearTotal, month) {
   const entry = (category, ids, children) => ({
     category, spent: spentIn(expenses, ids),
     periods: [
-      { label: "Mois de " + shortMonth(month), budget: budgetFor(category, children, "month"), used: spentIn(monthList, ids) },
-      ...(weekList ? [{ label: "Cette semaine", budget: budgetFor(category, children, "week"), used: spentIn(weekList, ids) }] : [])
+      { label: shortMonth(month), budget: budgetFor(category, children, "month"), used: spentIn(monthList, ids) },
+      ...(weekList ? [{ label: `semaine du ${dayMonth(from)} au ${dayMonth(to)}`, budget: budgetFor(category, children, "week"), used: spentIn(weekList, ids) }] : [])
     ].filter(p => p.budget)
   });
   const families = categoryTree().map(({ category, children }) => {
@@ -1146,7 +1197,7 @@ function renderFamilies(expenses, yearTotal, month) {
       const value = unit === "percent" ? `${percentUsed} % utilisé` : rest >= 0 ? `reste ${euro(rest)}` : `dépassé de ${euro(-rest)}`;
       const state = rest < 0 ? "bad" : percentUsed >= (category.threshold ?? 80) ? "warn" : "ok";
       const row = el("span", "", "between");
-      row.append(el("small", `${p.label} · budget ${euro(p.budget)}`, "mute"), el("small", value, "num " + state));
+      row.append(el("small", `${p.label[0].toUpperCase() + p.label.slice(1)} : ${euro(p.used)} sur ${euro(p.budget)}`, "mute"), el("small", value, "num " + state));
       const bar = el("div", "", "bar " + state);
       const fill = el("i");
       fill.style.width = Math.min(percentUsed, 100) + "%";
@@ -1206,37 +1257,51 @@ $("previousMonth").addEventListener("click", () => { reportMonth = shiftMonth(se
 $("nextMonth").addEventListener("click", () => { reportMonth = shiftMonth(selectedReportMonth(), 1); render(); });
 $("previousYear").addEventListener("click", () => { reportMonth = shiftMonth(selectedReportMonth(), -12); render(); });
 $("nextYear").addEventListener("click", () => { reportMonth = shiftMonth(selectedReportMonth(), 12); render(); });
-document.querySelectorAll("[data-unit]").forEach(node => node.addEventListener("click", () => { setPref("carnet-unit", node.dataset.unit); render(); }));
-const PRIVACY = { hideIncome: "carnet-hide-income", hideIncomeForm: "carnet-hide-income", hideSaving: "carnet-hide-saving" };
+document.querySelectorAll("[data-unit]").forEach(node => node.addEventListener("click", () => { savePrefs({ unit: node.dataset.unit }); render(); }));
+const PRIVACY = { hideIncome: "hideIncome", hideIncomeForm: "hideIncome", hideSaving: "hideSaving" };
 const syncPrivacy = () => {
-  for (const [id, key] of Object.entries(PRIVACY)) $(id).checked = pref(key) === "1";
+  for (const [id, key] of Object.entries(PRIVACY)) $(id).checked = prefs[key];
   $("incomeAmount").type = hideIncome() ? "password" : "number";
 };
 for (const [id, key] of Object.entries(PRIVACY)) {
-  $(id).addEventListener("change", () => { setPref(key, $(id).checked ? "1" : ""); syncPrivacy(); render(); });
+  $(id).addEventListener("change", () => { savePrefs({ [key]: $(id).checked }); syncPrivacy(); render(); });
 }
 syncPrivacy();
 
-let tab = "money";
+let tab = prefs.tab;
 const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()] };
 $("add").addEventListener("click", () => ADD[tab][1]());
 
+function showTab(name) {
+  tab = name;
+  document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === name)));
+  for (const id of Object.keys(ADD)) $(id).hidden = id !== name;
+  $("add").textContent = ADD[name][0];
+}
+function showPeriod(name) {
+  period = name;
+  offset = 0;
+  document.querySelectorAll("[data-period]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.period === name)));
+}
+function applyPrefs() {
+  showTab(prefs.tab);
+  showPeriod(prefs.period);
+  syncPrivacy();
+  render();
+}
 document.querySelectorAll("[data-tab]").forEach(node => node.addEventListener("click", () => {
-  tab = node.dataset.tab;
-  document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", String(b === node)));
-  for (const id of Object.keys(ADD)) $(id).hidden = id !== tab;
-  $("add").textContent = ADD[tab][0];
+  showTab(node.dataset.tab);
+  savePrefs({ tab: node.dataset.tab });
   scrollTo(0, 0);
 }));
 document.querySelectorAll("[data-period]").forEach(node => node.addEventListener("click", () => {
-  document.querySelectorAll("[data-period]").forEach(b => b.setAttribute("aria-pressed", String(b === node)));
-  period = node.dataset.period;
-  offset = 0;
+  showPeriod(node.dataset.period);
+  savePrefs({ period: node.dataset.period });
   render();
 }));
 $("previous").addEventListener("click", () => { offset--; render(); });
 $("next").addEventListener("click", () => { offset++; render(); });
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
-render();
+applyPrefs();
 connect().catch(() => ready(localStore(), "Mode local : non synchronisé entre téléphones."));

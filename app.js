@@ -9,7 +9,7 @@ let store = null;
 let assets = null;
 let period = "month";
 let offset = 0;
-const editing = { equipment: null, expense: null, category: null };
+const editing = { equipment: null, expense: null, category: null, income: null };
 
 const ICONS = ["🏠", "🔑", "⚡", "💧", "📶", "🛡️", "🛒", "🍽️", "🥖", "🚗", "⛽", "🔧", "🅿️", "🚌", "✈️", "❤️", "💊", "🩺", "🎉", "🏋️", "🎬", "📺", "🎮", "👨‍👩‍👧", "🧒", "👕", "🎓", "🐾", "🎁", "💼", "🧾", "🏦", "💳", "📱", "🛋️", "🔨", "🌿", "📦", "🏷️"];
 const DEFAULT_ICONS = {
@@ -57,6 +57,7 @@ const validators = {
     && isOptional(d.count, v => isCount(v, 600) && v > 0) && isOptional(d.end, isMonth)
     && isOptional(d.product, isShort) && isOptional(d.organism, isShort) && isOptional(d.payer, isShort),
   meta: () => true,
+  income: d => isText(d.name) && isCount(d.amount, 1e11) && d.amount > 0 && isMonth(d.start) && typeof d.monthly === "boolean" && isOptional(d.end, isMonth),
   expense: d => isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
 };
 const isDoc = d => !!d && typeof d.id === "string" && /^[\w-]{1,80}$/.test(d.id) && !!validators[d.kind]?.(d);
@@ -177,7 +178,7 @@ function row(...nodes) {
   return node;
 }
 
-const TITLES = { expense: ["Nouvelle dépense", "Modifier la dépense"], category: ["Nouvelle catégorie", "Modifier la catégorie"], equipment: ["Nouvel équipement", "Modifier l'équipement"] };
+const TITLES = { expense: ["Nouvelle dépense", "Modifier la dépense"], category: ["Nouvelle catégorie", "Modifier la catégorie"], equipment: ["Nouvel équipement", "Modifier l'équipement"], income: ["Nouvelle ressource", "Modifier la ressource"] };
 const fail = (kind, text) => { $(kind + "Error").textContent = text; };
 
 function openForm(kind, id = null) {
@@ -762,6 +763,7 @@ function render() {
   renderEquipment(alerts);
   renderExpenses();
   renderDetail();
+  renderReport();
   budgetAlerts(alerts);
   const box = $("alerts");
   box.hidden = false;
@@ -914,7 +916,7 @@ async function removeDoc(kind, id) {
   if (kind === "equipment") await removeAsset(doc?.invoice);
 }
 
-for (const kind of ["equipment", "expense", "category"]) {
+for (const kind of ["equipment", "expense", "category", "income"]) {
   $(kind + "Delete").addEventListener("click", async () => {
     const node = $(kind + "Delete");
     if (node.textContent === "Supprimer") { node.textContent = "Confirmer la suppression"; return; }
@@ -951,8 +953,152 @@ $("saveSwitchDay").addEventListener("click", async () => {
   } catch { say("Enregistrement refusé ou impossible."); }
 });
 
+const incomes = () => all("income").sort((a, b) => b.amount - a.amount);
+const incomeFor = month => incomes()
+  .filter(i => i.monthly ? month >= i.start && (!i.end || month <= i.end) : month === i.start)
+  .reduce((sum, i) => sum + i.amount, 0);
+const shortMonth = month => parseIso(month + "-01").toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" });
+
+let yearShift = 0;
+const openYearRows = new Set();
+
+function renderIncomeList() {
+  const rows = incomes().map(i => {
+    const node = button("", () => editIncome(i));
+    node.className = "tap";
+    const top = el("span", "", "between");
+    top.append(el("span", i.name), el("strong", euro(i.amount) + " ✎", "num"));
+    const when = !i.monthly ? "une fois en " + monthName(i.start)
+      : "chaque mois depuis " + monthName(i.start) + (i.end ? " jusqu'en " + monthName(i.end) : "");
+    node.append(top, el("small", when, "mute"));
+    return node;
+  });
+  $("incomeList").replaceChildren(...(rows.length ? rows : [el("p", "Aucune ressource enregistrée.", "mute")]));
+}
+
+function renderReport() {
+  renderIncomeList();
+  const current = currentMonth();
+  const year = Number(current.slice(0, 4)) + yearShift;
+  $("yearLabel").textContent = String(year);
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`).filter(m => m <= current);
+  const expenses = expensesWith(months).filter(e => months.includes(monthOf(e)));
+  const total = list => list.reduce((sum, e) => sum + e.amount, 0);
+  const rows = months.map(month => ({ month, income: incomeFor(month), spent: total(expenses.filter(e => monthOf(e) === month)) }))
+    .filter(r => r.income || r.spent);
+  renderSaving(rows);
+  renderFamilies(expenses, total(expenses));
+}
+
+function renderSaving(rows) {
+  const box = $("saving");
+  const known = rows.filter(r => r.income);
+  if (!known.length) {
+    box.replaceChildren(el("p", "Ajoutez les ressources du foyer pour savoir ce que vous avez mis de côté.", "mute"), button("Ajouter une ressource", () => editIncome()));
+    return;
+  }
+  const income = known.reduce((s, r) => s + r.income, 0);
+  const spent = known.reduce((s, r) => s + r.spent, 0);
+  const rest = income - spent;
+  const line = (label, value) => {
+    const node = el("p", "", "between");
+    node.append(el("span", label), el("strong", euro(value), "num"));
+    return node;
+  };
+  const head = el("p", "", rest >= 0 ? "ok" : "bad");
+  head.append(el("strong", euro(Math.abs(rest)), "big"), el("span", rest >= 0 ? ` mis de côté (${Math.round(rest * 100 / income)} %)` : " dépensés en plus des ressources"));
+  const table = el("details");
+  table.open = openYearRows.has("months");
+  table.addEventListener("toggle", () => table.open ? openYearRows.add("months") : openYearRows.delete("months"));
+  table.append(el("summary", "Mois par mois"), ...known.slice().reverse().map(r => {
+    const node = el("p", "", "between");
+    const left = r.income - r.spent;
+    node.append(el("span", shortMonth(r.month)), el("strong", (left > 0 ? "+" : "") + euro(left), "num " + (left >= 0 ? "ok" : "bad")));
+    return node;
+  }));
+  const note = el("small", `Calculé sur ${known.length} mois avec ressources renseignées.`, "mute");
+  box.replaceChildren(head, line("Ressources", income), line("Dépenses de ces mois", spent), note, table);
+}
+
+function renderFamilies(expenses, yearTotal) {
+  $("yearTotal").textContent = "Total dépensé : " + euro(yearTotal);
+  const sum = test => expenses.filter(test).reduce((s, e) => s + e.amount, 0);
+  const families = categoryTree().map(({ category, children }) => {
+    const subs = children.map(c => ({ category: c, spent: sum(e => e.categoryId === c.id) }));
+    const direct = sum(e => e.categoryId === category.id);
+    if (children.length && direct) subs.push({ category: { name: "Sans sous-catégorie", icon: iconOf(category) }, spent: direct });
+    return {
+      category, spent: direct + children.reduce((s, c) => s + sum(e => e.categoryId === c.id), 0),
+      subs: subs.filter(s => s.spent).sort((a, b) => b.spent - a.spent)
+    };
+  }).filter(f => f.spent).sort((a, b) => b.spent - a.spent);
+
+  const line = (category, spent) => {
+    const share = yearTotal ? Math.round(spent * 100 / yearTotal) : 0;
+    const node = el("div", "", "tap");
+    const top = el("span", "", "line");
+    top.append(badge(category), el("span", category.name), el("strong", `${euro(spent)} · ${share} %`, "num"));
+    const bar = el("div", "", "bar ok");
+    const fill = el("i");
+    fill.style.width = share + "%";
+    bar.append(fill);
+    node.append(top, bar);
+    return node;
+  };
+  const cards = families.map(family => {
+    const card = el("section", "", "card");
+    card.append(line(family.category, family.spent));
+    if (family.subs.length) {
+      const more = el("details");
+      const key = family.category.id;
+      more.open = openYearRows.has(key);
+      more.addEventListener("toggle", () => more.open ? openYearRows.add(key) : openYearRows.delete(key));
+      more.append(el("summary", `Sous-catégories (${family.subs.length})`), ...family.subs.map(s => line(s.category, s.spent)));
+      card.append(more);
+    }
+    return card;
+  });
+  $("families").replaceChildren(...(cards.length ? cards : [el("p", "Aucune dépense cette année.", "mute")]));
+}
+
+function fillIncomeMonths() {
+  const now = currentMonth() + "-01";
+  const months = Array.from({ length: 61 }, (_, i) => addMonths(now, i - 48).slice(0, 7));
+  const options = () => months.map(m => new Option(monthName(m), m));
+  $("incomeStart").replaceChildren(...options());
+  $("incomeEnd").replaceChildren(new Option("Sans fin", ""), ...options());
+}
+
+function editIncome(i) {
+  openForm("income", i?.id ?? null);
+  fillIncomeMonths();
+  $("incomeName").value = i?.name ?? "";
+  $("incomeAmount").value = i ? (i.amount / 100).toFixed(2) : "";
+  $("incomeMonthly").value = i && !i.monthly ? "once" : "monthly";
+  $("incomeStart").value = i?.start ?? currentMonth();
+  $("incomeEnd").value = i?.end ?? "";
+  $("incomeEndLabel").hidden = $("incomeMonthly").value === "once";
+}
+
+$("incomeMonthly").addEventListener("change", () => { $("incomeEndLabel").hidden = $("incomeMonthly").value === "once"; });
+$("incomeForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const monthly = $("incomeMonthly").value === "monthly";
+  const start = $("incomeStart").value, end = monthly ? $("incomeEnd").value : "";
+  if (end && end < start) { fail("income", "La fin doit suivre le début."); return; }
+  submit("income", {
+    kind: "income", id: editing.income ?? newId(), name: $("incomeName").value.trim(),
+    amount: Math.round(Number($("incomeAmount").value) * 100), start, monthly, end: end || undefined
+  });
+});
+$("incomes").addEventListener("click", () => { renderIncomeList(); $("incomeListBox").showModal(); });
+$("incomeListClose").addEventListener("click", () => $("incomeListBox").close());
+$("incomeAdd").addEventListener("click", () => editIncome());
+$("previousYear").addEventListener("click", () => { yearShift--; render(); });
+$("nextYear").addEventListener("click", () => { yearShift++; render(); });
+
 let tab = "money";
-const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()] };
+const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()] };
 $("add").addEventListener("click", () => ADD[tab][1]());
 
 document.querySelectorAll("[data-tab]").forEach(node => node.addEventListener("click", () => {

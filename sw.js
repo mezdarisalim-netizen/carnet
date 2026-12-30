@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "carnet-cloud-v13";
+const CACHE = "carnet-cloud-v14";
 const FILES = ["./", "index.html", "app.js", "lock.js", "supabase.js", "config.js", "cloud.js", "push.js", "manifest.webmanifest", "icon-180.png", "logo.png", "icon-512.png"];
 
 self.addEventListener("install", event => {

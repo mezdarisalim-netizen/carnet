@@ -165,6 +165,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 .help button{border:0;background:none;color:var(--accent);text-decoration:underline}
 @media (max-width:420px){.hero{gap:10px;padding:14px}.hero h1{font-size:20px}}
 #alerts{margin-top:10px}
+nav button{min-width:0;padding-left:4px;padding-right:4px}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -224,6 +225,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <p class="mute"><small>Exemple : 26. Laissez vide pour désactiver.</small></p>
 <div class="menu">
 <button type="button" id="saveSwitchDay">Enregistrer ce jour</button>
+<button type="button" id="incomes">Ressources du foyer</button>
 <button type="button" id="notify" hidden>Activer les notifications</button>
 <button type="button" id="invite" hidden>Inviter un membre</button>
 <button type="button" id="lockButton">Activer un code</button>
@@ -263,12 +265,23 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <h2>Garanties et entretien</h2>
 <div id="equipmentList"></div>
 </div>
+
+<div id="report" hidden>
+<h2>Bilan de l'année</h2>
+<div class="between"><button type="button" id="previousYear" aria-label="Année précédente">&lt;</button><strong id="yearLabel"></strong><button type="button" id="nextYear" aria-label="Année suivante">&gt;</button></div>
+<h2>Mis de côté</h2>
+<section class="card" id="saving"></section>
+<h2>Dépenses par famille</h2>
+<p class="mute" id="yearTotal"></p>
+<div id="families"></div>
+</div>
 </main>
 <button type="button" class="primary" id="add" disabled>+ Dépense</button>
 <nav aria-label="Onglets">
 <button type="button" data-tab="money" aria-pressed="true">Dépenses</button>
 <button type="button" data-tab="budgets" aria-pressed="false">Budgets</button>
 <button type="button" data-tab="care" aria-pressed="false">Entretien</button>
+<button type="button" data-tab="report" aria-pressed="false">Bilan</button>
 </nav>
 <dialog id="expenseBox"><form id="expenseForm" novalidate>
 <h3 id="expenseTitle">Nouvelle dépense</h3>
@@ -324,6 +337,23 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <p class="bad" id="equipmentError" role="alert"></p>
 <div class="actions"><button type="button" data-close="equipment">Annuler</button><button class="primary" id="equipmentSubmit">Enregistrer</button></div>
 <div class="actions"><button type="button" class="bad" id="equipmentDelete">Supprimer</button></div>
+</form></dialog>
+<dialog id="incomeListBox">
+<h3>Ressources du foyer</h3>
+<p class="mute"><small>Visibles par tous les membres du foyer.</small></p>
+<div id="incomeList"></div>
+<div class="actions"><button type="button" id="incomeListClose">Fermer</button><button type="button" class="primary" id="incomeAdd">Ajouter</button></div>
+</dialog>
+<dialog id="incomeBox"><form id="incomeForm" novalidate>
+<h3 id="incomeTitle">Ressource</h3>
+<label>Libellé<input id="incomeName" maxlength="60" placeholder="Ex. : Personne 1, allocations"></label>
+<label>Montant net (€)<input id="incomeAmount" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+<label>Fréquence<select id="incomeMonthly"><option value="monthly">Chaque mois</option><option value="once">Une seule fois (prime, etc.)</option></select></label>
+<label>Mois de départ<select id="incomeStart"></select></label>
+<label id="incomeEndLabel">Jusqu'à<select id="incomeEnd"></select></label>
+<p class="bad" id="incomeError" role="alert"></p>
+<div class="actions"><button type="button" data-close="income">Annuler</button><button class="primary" id="incomeSubmit">Enregistrer</button></div>
+<div class="actions"><button type="button" class="bad" id="incomeDelete">Supprimer</button></div>
 </form></dialog>
 <dialog id="detailBox">
 <h3 id="detailTitle"></h3>

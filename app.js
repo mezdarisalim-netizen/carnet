@@ -64,14 +64,15 @@ let period = prefs.period;
 let offset = 0;
 const editing = { equipment: null, expense: null, category: null, income: null };
 
-const ICONS = ["🏠", "🔑", "⚡", "💧", "📶", "🛡️", "🛒", "🍽️", "🥖", "🚗", "⛽", "🔧", "🅿️", "🚌", "✈️", "❤️", "💊", "🩺", "🎉", "🏋️", "🎬", "📺", "🎮", "👨‍👩‍👧", "🧒", "👕", "🎓", "🐾", "🎁", "💼", "🧾", "🏦", "💳", "📱", "🛋️", "🔨", "🌿", "📦", "🏷️"];
+const ICONS = ["🏠", "🔑", "⚡", "💧", "📶", "🛡️", "🛒", "🍽️", "🥖", "🚗", "⛽", "🔧", "🅿️", "🚌", "✈️", "❤️", "💊", "🩺", "🎉", "🏋️", "🎬", "📺", "🎮", "👨‍👩‍👧", "🧒", "👕", "🎓", "🐾", "🎁", "💼", "🧾", "🏦", "💳", "📱", "🛋️", "🔨", "🌿", "📦", "📉", "🛍️", "🏷️"];
 const DEFAULT_ICONS = {
+  "Découvert": "📉", "Divers Achats": "🛍️",
   "Logement": "🏠", "Loyer ou crédit": "🔑", "Électricité et gaz": "⚡", "Eau": "💧", "Internet et mobile": "📶", "Assurance habitation": "🛡️",
   "Alimentation": "🛒", "Courses": "🥖", "Restaurants": "🍽️", "Transport": "🚌", "Carburant": "⛽", "Assurance auto": "🛡️", "Entretien véhicule": "🔧", "Parking et péages": "🅿️",
   "Santé": "❤️", "Pharmacie": "💊", "Consultations": "🩺", "Loisirs": "🎉", "Sport": "🏋️", "Sorties": "🎬", "Abonnements": "📺",
   "Famille": "👨‍👩‍👧", "Enfants": "🧒", "Habillement": "👕", "Impôts": "🧾", "Divers": "📦"
 };
-const ICON_NAMES = ["Maison", "Clés, loyer", "Électricité", "Eau", "Internet, mobile", "Assurance", "Courses", "Restaurant", "Boulangerie", "Voiture", "Carburant", "Réparation", "Parking", "Transports", "Voyage", "Santé", "Pharmacie", "Médecin", "Loisirs", "Sport", "Cinéma", "Télévision", "Jeux", "Famille", "Enfant", "Vêtements", "Études", "Animaux", "Cadeaux", "Travail", "Factures", "Banque", "Carte bancaire", "Téléphone", "Mobilier", "Bricolage", "Jardin", "Colis", "Divers"];
+const ICON_NAMES = ["Maison", "Clés, loyer", "Électricité", "Eau", "Internet, mobile", "Assurance", "Courses", "Restaurant", "Boulangerie", "Voiture", "Carburant", "Réparation", "Parking", "Transports", "Voyage", "Santé", "Pharmacie", "Médecin", "Loisirs", "Sport", "Cinéma", "Télévision", "Jeux", "Famille", "Enfant", "Vêtements", "Études", "Animaux", "Cadeaux", "Travail", "Factures", "Banque", "Carte bancaire", "Téléphone", "Mobilier", "Bricolage", "Jardin", "Colis", "Découvert", "Achats divers", "Divers"];
 const iconOf = c => c?.icon ?? DEFAULT_ICONS[c?.name] ?? "🏷️";
 const isMonth = v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const isShort = v => typeof v === "string" && v.length <= 80;

@@ -746,8 +746,10 @@ function render() {
   renderDetail();
   budgetAlerts(alerts);
   const box = $("alerts");
-  box.hidden = !alerts.length;
-  box.replaceChildren(el("h2", `Alertes (${alerts.length})`), ...alerts.map(text => el("p", text, "bad")));
+  box.hidden = false;
+  box.replaceChildren(el("h2", `Alertes (${alerts.length})`), ...(alerts.length
+    ? alerts.map(text => el("p", text, "bad"))
+    : [el("p", "✅ Aucune alerte pour le moment.", "mute")]));
 }
 
 const mode = () => document.querySelector('input[name="mode"]:checked').value;

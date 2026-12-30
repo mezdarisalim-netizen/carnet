@@ -1,6 +1,6 @@
 "use strict";
-const CACHE = "carnet-cloud-v4";
-const FILES = ["./", "index.html", "app.js", "lock.js", "supabase.js", "config.js", "cloud.js", "manifest.webmanifest", "icon-180.png", "icon-512.png"];
+const CACHE = "carnet-cloud-v5";
+const FILES = ["./", "index.html", "app.js", "lock.js", "supabase.js", "config.js", "cloud.js", "push.js", "manifest.webmanifest", "icon-180.png", "icon-512.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
@@ -23,4 +23,17 @@ self.addEventListener("fetch", event => {
       return response;
     })
     .catch(() => caches.match(event.request, { ignoreSearch: true }).then(hit => hit ?? caches.match("index.html"))));
+});
+
+self.addEventListener("push", event => {
+  const data = event.data?.json() ?? {};
+  event.waitUntil(self.registration.showNotification(data.title ?? "Carnet Maison", {
+    body: data.body ?? "", tag: data.tag, icon: "icon-180.png"
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window" })
+    .then(windows => windows[0]?.focus() ?? self.clients.openWindow("./")));
 });

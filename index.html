@@ -195,7 +195,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <div class="actions"><button type="button" id="inviteClose">Fermer</button><button type="button" class="primary" id="inviteShare">Envoyer</button></div>
 </dialog>
 <header class="hero"><span aria-hidden="true">🏡</span><div><h1>Carnet Maison</h1><p>Budget et entretien du foyer</p></div></header>
-<div class="lockbar"><button type="button" id="logout" hidden>Se déconnecter</button><button type="button" id="invite" hidden>Inviter</button><button type="button" id="lockButton">Activer un code</button></div>
+<div class="lockbar"><button type="button" id="logout" hidden>Se déconnecter</button><button type="button" id="invite" hidden>Inviter</button><button type="button" id="notify" hidden>Activer les notifications</button><button type="button" id="lockButton">Activer un code</button></div>
 <p id="status" role="status" class="mute">Chargement des données...</p>
 <section id="alerts" class="card" hidden></section>
 
@@ -297,6 +297,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <dialog id="viewer"><img id="viewerImage" alt="Facture"><form method="dialog" class="actions"><button>Fermer</button></form></dialog>
 <script src="supabase.js"></script>
 <script src="config.js"></script>
+<script src="push.js"></script>
 <script src="cloud.js"></script>
 <script src="app.js"></script>
 <script src="lock.js"></script>

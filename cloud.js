@@ -65,6 +65,7 @@
       byId("logout").hidden = false;
       byId("invite").hidden = !household.is_owner;
       resolve();
+      window.carnetPush?.start(client);
     };
 
     const fail = target => error => { target.textContent = "Connexion au serveur impossible : " + error.message; };
@@ -100,6 +101,7 @@
     });
 
     const signOut = async () => {
+      await window.carnetPush?.stop().catch(() => {});
       await client.auth.signOut({ scope: "local" });
       forget();
       location.reload();

@@ -155,6 +155,8 @@ nav{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(sa
 dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:contain}
 @media (max-width:600px){dialog{max-height:calc(100dvh - env(safe-area-inset-top) - 12px);padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}.pair{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:480px){.cols{grid-template-columns:minmax(0,1fr) 76px 76px 40px;gap:4px;font-size:14px}.cols.two{grid-template-columns:minmax(0,1fr) 92px 48px}.cols .ico{display:none}}
+.logo{flex:none;width:66px;height:66px}
+@media (max-width:420px){.logo{width:56px;height:56px}}
 .signature{display:flex;justify-content:center;margin-top:24px}
 .hero>div{flex:1;min-width:0}
 #profileButton{flex:none;background:#ffffff26;border:1px solid #ffffff66;color:#fff;padding:8px 12px}
@@ -188,7 +190,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <div class="actions"><button type="button" id="loginSwitch">Créer un compte</button><button class="primary" id="loginSubmit">Se connecter</button></div>
 <div class="help"><button type="button" id="forgotPassword">Mot de passe oublié ?</button><button type="button" id="forgotEmail">Adresse e-mail oubliée ?</button></div>
 <p class="mute" id="recoveryHelp" role="status" hidden></p>
-<div class="signature"><img src="logo.png" alt="Signature SM" width="56" height="56"></div>
+<div class="signature"><img src="logo.png" alt="Signature SM" width="84" height="84"></div>
 </form>
 <form id="passwordForm" class="card" hidden novalidate>
 <h3>Nouveau mot de passe</h3>
@@ -211,7 +213,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <label>Lien d'invitation<input id="inviteLink" readonly></label>
 <div class="actions"><button type="button" id="inviteClose">Fermer</button><button type="button" class="primary" id="inviteShare">Envoyer</button></div>
 </dialog>
-<header class="hero"><span aria-hidden="true">🏡</span><div><h1>Carnet Maison</h1><p>Budget et entretien du foyer</p></div><button type="button" id="profileButton" aria-haspopup="dialog">👤 Profil</button></header>
+<header class="hero"><img class="logo" src="logo.png" alt="Logo SM" width="66" height="66"><div><h1>Carnet Maison</h1><p>Budget et entretien du foyer</p></div><button type="button" id="profileButton" aria-haspopup="dialog">👤 Profil</button></header>
 <dialog id="profileBox">
 <h3>Mon profil</h3>
 <p class="mute" id="profileLabel">Connecté avec l'adresse</p>
@@ -256,7 +258,6 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <h2>Garanties et entretien</h2>
 <div id="equipmentList"></div>
 </div>
-<footer class="signature"><img src="logo.png" alt="Signature SM" width="56" height="56"></footer>
 </main>
 <button type="button" class="primary" id="add" disabled>+ Dépense</button>
 <nav aria-label="Onglets">

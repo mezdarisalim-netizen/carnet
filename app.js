@@ -406,17 +406,26 @@ const level = line => {
   return p === null ? "mute" : p > 100 ? "bad" : p >= line.category.threshold ? "warn" : "ok";
 };
 
+// Contrôle la période en cours, le mois suivant (dépenses déjà saisies) et la période affichée.
 function budgetAlerts(alerts) {
   for (const view of ["week", "month"]) {
-    for (const root of totals(view, 0)) {
-      for (const line of [root, ...root.subs]) {
-        const c = line.category;
-        const explicit = view === "month"
-          ? (c.budgetMonth ?? (c.period === "month" ? c.budget : 0)) > 0 || (line === root && !budgetOf(c, "week") && line.budget > 0)
-          : (c.budgetWeek ?? (c.period === "week" ? c.budget : 0)) > 0;
-        const p = percent(line);
-        if (explicit && p !== null && p >= c.threshold) {
-          alerts.push(`${iconOf(c)} ${c.name} : ${p} % du budget ${view === "week" ? "de la semaine" : "du mois"}${p > 100 ? " (dépassé)" : ""}`);
+    const shifts = new Set(view === "month" ? [0, 1] : [0]);
+    if (period === view) shifts.add(offset);
+    for (const shift of [...shifts].sort((a, b) => a - b)) {
+      const [from] = range(view, shift);
+      const when = view === "week"
+        ? (shift === 0 ? "de la semaine" : "de la semaine du " + frDate(from))
+        : (shift === 0 ? "du mois" : "de " + monthName(from.slice(0, 7)));
+      for (const root of totals(view, shift)) {
+        for (const line of [root, ...root.subs]) {
+          const c = line.category;
+          const explicit = view === "month"
+            ? (c.budgetMonth ?? (c.period === "month" ? c.budget : 0)) > 0 || (line === root && !budgetOf(c, "week") && line.budget > 0)
+            : (c.budgetWeek ?? (c.period === "week" ? c.budget : 0)) > 0;
+          const p = percent(line);
+          if (explicit && p !== null && p >= c.threshold) {
+            alerts.push(`${iconOf(c)} ${c.name} : ${p} % du budget ${when}${p > 100 ? " (dépassé)" : ""}`);
+          }
         }
       }
     }
@@ -847,12 +856,13 @@ async function saveDebit(plan) {
     const paid = monthsBetween(old.start, month);
     const next = { ...doc, id: newId(), start: month, count: old.count ? old.count - paid : undefined };
     if (!isDoc(next)) { fail("expense", "Saisie incomplète ou invalide."); return; }
+    $("expenseSubmit").disabled = true;
     try {
       await store.put(next);
       await store.put({ ...old, end: shiftMonth(month, -1) });
       closeForm("expense");
       say("Nouveau montant appliqué à partir de ce mois.");
-    } catch { fail("expense", "Enregistrement refusé ou impossible."); }
+    } catch { fail("expense", "Enregistrement refusé ou impossible."); $("expenseSubmit").disabled = false; }
     return;
   }
   await submit("expense", doc, converted && (async () => {
@@ -941,5 +951,6 @@ document.querySelectorAll("[data-period]").forEach(node => node.addEventListener
 $("previous").addEventListener("click", () => { offset--; render(); });
 $("next").addEventListener("click", () => { offset++; render(); });
 
+document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 render();
 connect().catch(() => ready(localStore(), "Mode local : non synchronisé entre téléphones."));

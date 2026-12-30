@@ -1,6 +1,9 @@
 "use strict";
 (() => {
-  const PAGE = 1000, PERIOD = 5000, URL_LIFE = 3600, CACHE_KEY = "carnet-cloud-cache";
+  const PAGE = 1000, PERIOD = 5000, URL_LIFE = 3600, CACHE_KEY = "carnet-cloud-cache", EMAIL_KEY = "carnet-email";
+  // A lire avant la création du client, qui efface ces informations de l'adresse.
+  const link = new URLSearchParams(location.hash.slice(1));
+  const recovering = link.get("type") === "recovery", linkFailed = !!link.get("error_code");
   const client = window.supabase.createClient(window.CARNET_CONFIG.url, window.CARNET_CONFIG.key);
   const byId = id => document.getElementById(id);
 
@@ -45,6 +48,57 @@
       message.textContent = "";
     };
 
+    const help = byId("recoveryHelp");
+    const tell = text => { help.textContent = text; help.hidden = !text; };
+    byId("email").value = localStorage.getItem(EMAIL_KEY) ?? "";
+
+    const askPassword = () => {
+      byId("profileBox").close();
+      byId("passwordForm").reset();
+      byId("passwordError").textContent = "";
+      screen.hidden = false;
+      form.hidden = true;
+      homeForm.hidden = true;
+      byId("passwordForm").hidden = false;
+    };
+
+    byId("forgotPassword").addEventListener("click", async () => {
+      const email = byId("email").value.trim();
+      if (!email) { tell("Saisissez votre adresse e-mail ci-dessus, puis touchez à nouveau « Mot de passe oublié ? »."); return; }
+      byId("forgotPassword").disabled = true;
+      tell("Envoi en cours...");
+      const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      tell(error
+        ? "Envoi impossible : " + error.message
+        : "Si un compte existe pour " + email + ", un e-mail vient d'être envoyé. 1) Ouvrez-le (vérifiez les indésirables). 2) Touchez le lien. 3) Choisissez un nouveau mot de passe. 4) Reconnectez-vous ici.");
+      byId("forgotPassword").disabled = false;
+    });
+    byId("forgotEmail").addEventListener("click", () => tell(
+      "Pour retrouver votre adresse : 1) cherchez « Supabase » ou « Carnet » dans vos boîtes e-mail ; 2) sur un appareil resté connecté, ouvrez « Profil » ; 3) sinon, demandez au créateur du foyer : il la trouve dans Supabase > Authentication > Users."));
+
+    byId("changePassword").addEventListener("click", askPassword);
+    byId("passwordCancel").addEventListener("click", () => {
+      if (recovering) signOut().catch(() => {});
+      else { byId("passwordForm").hidden = true; screen.hidden = true; }
+    });
+    byId("passwordForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const password = byId("newPassword").value, error = byId("passwordError");
+      if (password.length < 8 || password !== byId("newConfirm").value) {
+        error.textContent = "Saisissez deux fois le même mot de passe, 8 caractères minimum.";
+        return;
+      }
+      byId("passwordSubmit").disabled = true;
+      const result = await client.auth.updateUser({ password });
+      if (result.error) error.textContent = "Changement refusé : " + result.error.message;
+      else {
+        alert("Mot de passe modifié.");
+        location.replace(location.pathname);
+        return;
+      }
+      byId("passwordSubmit").disabled = false;
+    });
+
     const enter = async () => {
       household = await readHousehold();
       const code = localStorage.getItem(INVITE_KEY);
@@ -64,13 +118,21 @@
       screen.hidden = true;
       byId("logout").hidden = false;
       byId("invite").hidden = !household.is_owner;
+      const { data: current } = await client.auth.getSession();
+      const email = current.session?.user.email;
+      if (email) {
+        localStorage.setItem(EMAIL_KEY, email);
+        byId("profileEmail").textContent = email;
+      }
+      byId("profileHome").textContent = "Foyer : " + (household.name ?? "");
+      byId("changePassword").hidden = false;
       resolve();
       window.carnetPush?.start(client);
     };
 
     const fail = target => error => { target.textContent = "Connexion au serveur impossible : " + error.message; };
 
-    byId("loginSwitch").addEventListener("click", () => { creating = !creating; showMode(); });
+    byId("loginSwitch").addEventListener("click", () => { creating = !creating; showMode(); tell(""); });
 
     form.addEventListener("submit", async event => {
       event.preventDefault();
@@ -87,6 +149,7 @@
       if (error) message.textContent = creating ? "Inscription refusée : " + error.message : "Connexion refusée. Vérifiez l'adresse et le mot de passe.";
       else if (creating && !data.session) message.textContent = "Compte en attente de confirmation. Dans Supabase, désactivez « Confirm email ».";
       else await enter().catch(fail(message));
+      if (error && !creating) tell("Adresse ou mot de passe incorrect ? Utilisez les liens ci-dessous.");
       byId("loginSubmit").disabled = false;
     });
 
@@ -135,6 +198,11 @@
 
     showMode();
     client.auth.getSession().then(({ data }) => {
+      if (recovering && data.session) return askPassword();
+      if (linkFailed) {
+        history.replaceState(null, "", location.pathname);
+        tell("Ce lien n'est plus valable. Demandez-en un nouveau avec « Mot de passe oublié ? ».");
+      }
       if (data.session) return enter().catch(error => { screen.hidden = false; fail(message)(error); });
       screen.hidden = false;
     });

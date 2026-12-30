@@ -6,6 +6,10 @@
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   let client = null, active = false;
 
+  const menu = document.getElementById("profileBox");
+  document.getElementById("profileButton").addEventListener("click", () => menu.showModal());
+  menu.addEventListener("click", event => { if (event.target.closest("button")) menu.close(); });
+
   const subscription = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
   const keyBytes = text => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
   const show = value => {

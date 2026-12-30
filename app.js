@@ -991,7 +991,6 @@ const incomeFor = month => incomes()
   .reduce((sum, i) => sum + i.amount, 0);
 const shortMonth = month => parseIso(month + "-01").toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" });
 
-let yearShift = 0;
 const openYearRows = new Set();
 
 function renderIncomeList() {
@@ -999,7 +998,7 @@ function renderIncomeList() {
     const node = button("", () => editIncome(i));
     node.className = "tap";
     const top = el("span", "", "between");
-    top.append(el("span", i.name), el("strong", euro(i.amount) + " ✎", "num"));
+    top.append(el("span", i.name), el("strong", (hideIncome() ? HIDDEN : euro(i.amount)) + " ✎", "num"));
     const when = !i.monthly ? "une fois en " + monthName(i.start)
       : "chaque mois depuis " + monthName(i.start) + (i.end ? " jusqu'en " + monthName(i.end) : "");
     node.append(top, el("small", when, "mute"));
@@ -1008,18 +1007,24 @@ function renderIncomeList() {
   $("incomeList").replaceChildren(...(rows.length ? rows : [el("p", "Aucune ressource enregistrée.", "mute")]));
 }
 
-let reportMonthIndex = null;
+// null : on suit le mois affiché par défaut, comme l'onglet Dépenses.
+let reportMonth = null;
+const selectedReportMonth = () => reportMonth ?? currentMonth();
+const pref = key => { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } };
+const setPref = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+const HIDDEN = "•••• €";
+const hideIncome = () => pref("carnet-hide-income") === "1";
+const hideSaving = () => pref("carnet-hide-saving") === "1";
 
 function renderReport() {
   renderIncomeList();
   const current = currentMonth();
-  const year = Number(current.slice(0, 4)) + yearShift;
-  reportMonthIndex ??= Number(current.slice(5));
-  const month = `${year}-${String(reportMonthIndex).padStart(2, "0")}`;
+  const month = selectedReportMonth();
+  const year = Number(month.slice(0, 4)), index = Number(month.slice(5));
   $("yearLabel").textContent = String(year);
   $("reportMonthLabel").textContent = monthName(month);
-  $("previousMonth").disabled = reportMonthIndex === 1;
-  $("nextMonth").disabled = reportMonthIndex === 12;
+  $("previousMonth").disabled = index === 1;
+  $("nextMonth").disabled = index === 12;
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`).filter(m => m <= current);
   const expenses = expensesWith(months).filter(e => months.includes(monthOf(e)));
   const total = list => list.reduce((sum, e) => sum + e.amount, 0);
@@ -1027,16 +1032,21 @@ function renderReport() {
   const income = incomeFor(month);
   renderActual(income, total(monthExpenses), months.map(m => ({ month: m, income: incomeFor(m), spent: total(expenses.filter(e => monthOf(e) === m)) })).filter(r => r.income));
   renderForecast(income, monthExpenses);
-  renderFamilies(expenses, total(expenses));
+  renderFamilies(expenses, total(expenses), month);
 }
 
-const amountLine = (label, value, className) => {
+const amountLine = (label, value, className, masked) => {
   const node = el("p", "", "between");
-  node.append(el("span", label), el("strong", euro(value), "num " + (className ?? "")));
+  node.append(el("span", label), el("strong", masked ? HIDDEN : euro(value), "num " + (masked ? "" : className ?? "")));
   return node;
 };
 
 function savingHead(income, spent) {
+  if (hideSaving()) {
+    const masked = el("p");
+    masked.append(el("strong", HIDDEN, "big"), el("span", " mis de côté"));
+    return masked;
+  }
   const rest = income - spent;
   const head = el("p", "", rest >= 0 ? "ok" : "bad");
   head.append(el("strong", euro(Math.abs(rest)), "big"), el("span", rest >= 0 ? ` mis de côté (${Math.round(rest * 100 / income)} %)` : " au-delà des ressources"));
@@ -1053,13 +1063,13 @@ function keepOpen(node, key) {
 
 function renderActual(income, spent, known) {
   const nodes = income
-    ? [savingHead(income, spent), amountLine("Ressources", income), amountLine("Dépenses enregistrées", spent)]
+    ? [savingHead(income, spent), amountLine("Ressources", income, "", hideIncome()), amountLine("Dépenses enregistrées", spent)]
     : noIncome();
   if (known.length) {
     const table = keepOpen(el("details"), "months");
     const cumul = known.reduce((s, r) => s + r.income - r.spent, 0);
-    table.append(el("summary", "Cumul de l'année"), amountLine(`Sur ${known.length} mois`, cumul, cumul >= 0 ? "ok" : "bad"),
-      ...known.slice().reverse().map(r => amountLine(shortMonth(r.month), r.income - r.spent, r.income >= r.spent ? "ok" : "bad")));
+    table.append(el("summary", "Cumul de l'année"), amountLine(`Sur ${known.length} mois`, cumul, cumul >= 0 ? "ok" : "bad", hideSaving()),
+      ...known.slice().reverse().map(r => amountLine(shortMonth(r.month), r.income - r.spent, r.income >= r.spent ? "ok" : "bad", hideSaving())));
     nodes.push(table);
   }
   $("saving").replaceChildren(...nodes);
@@ -1082,7 +1092,7 @@ function renderForecast(income, expenses) {
   const rows = forecast(expenses);
   const planned = rows.reduce((s, r) => s + r.planned, 0);
   const nodes = income
-    ? [savingHead(income, planned), amountLine("Ressources", income), amountLine("Dépenses prévues", planned)]
+    ? [savingHead(income, planned), amountLine("Ressources", income, "", hideIncome()), amountLine("Dépenses prévues", planned)]
     : [...noIncome(), amountLine("Dépenses prévues", planned)];
   if (rows.length) {
     const detail = keepOpen(el("details"), "forecast");
@@ -1097,40 +1107,60 @@ function renderForecast(income, expenses) {
   $("forecast").replaceChildren(...nodes);
 }
 
-function renderFamilies(expenses, yearTotal) {
+function renderFamilies(expenses, yearTotal, month) {
   $("yearTotal").textContent = "Total dépensé : " + euro(yearTotal);
-  const sum = test => expenses.filter(test).reduce((s, e) => s + e.amount, 0);
-  const families = categoryTree().map(({ category, children }) => {
-    const subs = children.map(c => ({ category: c, spent: sum(e => e.categoryId === c.id) }));
-    const direct = sum(e => e.categoryId === category.id);
-    if (children.length && direct) subs.push({ category: { name: "Sans sous-catégorie", icon: iconOf(category) }, spent: direct });
-    return {
-      category, spent: direct + children.reduce((s, c) => s + sum(e => e.categoryId === c.id), 0),
-      subs: subs.filter(s => s.spent).sort((a, b) => b.spent - a.spent)
-    };
-  }).filter(f => f.spent).sort((a, b) => b.spent - a.spent);
+  const unit = pref("carnet-unit") === "euro" ? "euro" : "percent";
+  document.querySelectorAll("[data-unit]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.unit === unit)));
+  const spentIn = (list, ids) => list.filter(e => ids.includes(e.categoryId)).reduce((s, e) => s + e.amount, 0);
+  const monthList = expensesWith([month]).filter(e => monthOf(e) === month);
+  const [from, to] = range("week", 0);
+  const weekList = month === currentMonth() ? expensesWith([from.slice(0, 7), to.slice(0, 7)]).filter(e => e.date >= from && e.date <= to) : null;
 
-  const line = (category, spent) => {
-    const share = yearTotal ? Math.round(spent * 100 / yearTotal) : 0;
+  // Budget saisi sur la catégorie, sinon somme de ceux des sous-catégories.
+  const budgetFor = (category, children, view) => ownBudget(category, view) || children.reduce((s, c) => s + ownBudget(c, view), 0);
+  const entry = (category, ids, children) => ({
+    category, spent: spentIn(expenses, ids),
+    periods: [
+      { label: "Mois de " + shortMonth(month), budget: budgetFor(category, children, "month"), used: spentIn(monthList, ids) },
+      ...(weekList ? [{ label: "Cette semaine", budget: budgetFor(category, children, "week"), used: spentIn(weekList, ids) }] : [])
+    ].filter(p => p.budget)
+  });
+  const families = categoryTree().map(({ category, children }) => {
+    const family = entry(category, [category.id, ...children.map(c => c.id)], children);
+    family.subs = children.map(c => entry(c, [c.id], []));
+    if (children.length && spentIn(expenses, [category.id])) {
+      family.subs.push({ category: { name: "Sans sous-catégorie", icon: iconOf(category) }, spent: spentIn(expenses, [category.id]), periods: [] });
+    }
+    family.subs = family.subs.filter(x => x.spent || x.periods.length).sort((a, b) => b.spent - a.spent);
+    return family;
+  }).filter(f => f.spent || f.periods.length).sort((a, b) => b.spent - a.spent);
+
+  const line = ({ category, spent, periods }) => {
     const node = el("div", "", "tap");
     const top = el("span", "", "line");
-    top.append(badge(category), el("span", category.name), el("strong", `${euro(spent)} · ${share} %`, "num"));
-    const bar = el("div", "", "bar ok");
-    const fill = el("i");
-    fill.style.width = share + "%";
-    bar.append(fill);
-    node.append(top, bar);
+    top.append(badge(category), el("span", category.name), el("strong", euro(spent), "num"));
+    node.append(top);
+    for (const p of periods) {
+      const rest = p.budget - p.used;
+      const percentUsed = Math.round(p.used * 100 / p.budget);
+      const value = unit === "percent" ? `${percentUsed} % utilisé` : rest >= 0 ? `reste ${euro(rest)}` : `dépassé de ${euro(-rest)}`;
+      const state = rest < 0 ? "bad" : percentUsed >= (category.threshold ?? 80) ? "warn" : "ok";
+      const row = el("span", "", "between");
+      row.append(el("small", `${p.label} · budget ${euro(p.budget)}`, "mute"), el("small", value, "num " + state));
+      const bar = el("div", "", "bar " + state);
+      const fill = el("i");
+      fill.style.width = Math.min(percentUsed, 100) + "%";
+      bar.append(fill);
+      node.append(row, bar);
+    }
     return node;
   };
   const cards = families.map(family => {
     const card = el("section", "", "card");
-    card.append(line(family.category, family.spent));
+    card.append(line(family));
     if (family.subs.length) {
-      const more = el("details");
-      const key = family.category.id;
-      more.open = openYearRows.has(key);
-      more.addEventListener("toggle", () => more.open ? openYearRows.add(key) : openYearRows.delete(key));
-      more.append(el("summary", `Sous-catégories (${family.subs.length})`), ...family.subs.map(s => line(s.category, s.spent)));
+      const more = keepOpen(el("details"), family.category.id);
+      more.append(el("summary", `Sous-catégories (${family.subs.length})`), ...family.subs.map(line));
       card.append(more);
     }
     return card;
@@ -1148,6 +1178,7 @@ function fillIncomeMonths() {
 
 function editIncome(i) {
   openForm("income", i?.id ?? null);
+  syncPrivacy();
   fillIncomeMonths();
   $("incomeName").value = i?.name ?? "";
   $("incomeAmount").value = i ? (i.amount / 100).toFixed(2) : "";
@@ -1165,16 +1196,26 @@ $("incomeForm").addEventListener("submit", event => {
   if (end && end < start) { fail("income", "La fin doit suivre le début."); return; }
   submit("income", {
     kind: "income", id: editing.income ?? newId(), name: $("incomeName").value.trim(),
-    amount: Math.round(Number($("incomeAmount").value) * 100), start, monthly, end: end || undefined
+    amount: Math.round(Number($("incomeAmount").value.replace(",", ".")) * 100), start, monthly, end: end || undefined
   });
 });
 $("incomes").addEventListener("click", () => { renderIncomeList(); $("incomeListBox").showModal(); });
 $("incomeListClose").addEventListener("click", () => $("incomeListBox").close());
 $("incomeAdd").addEventListener("click", () => editIncome());
-$("previousMonth").addEventListener("click", () => { reportMonthIndex--; render(); });
-$("nextMonth").addEventListener("click", () => { reportMonthIndex++; render(); });
-$("previousYear").addEventListener("click", () => { yearShift--; render(); });
-$("nextYear").addEventListener("click", () => { yearShift++; render(); });
+$("previousMonth").addEventListener("click", () => { reportMonth = shiftMonth(selectedReportMonth(), -1); render(); });
+$("nextMonth").addEventListener("click", () => { reportMonth = shiftMonth(selectedReportMonth(), 1); render(); });
+$("previousYear").addEventListener("click", () => { reportMonth = shiftMonth(selectedReportMonth(), -12); render(); });
+$("nextYear").addEventListener("click", () => { reportMonth = shiftMonth(selectedReportMonth(), 12); render(); });
+document.querySelectorAll("[data-unit]").forEach(node => node.addEventListener("click", () => { setPref("carnet-unit", node.dataset.unit); render(); }));
+const PRIVACY = { hideIncome: "carnet-hide-income", hideIncomeForm: "carnet-hide-income", hideSaving: "carnet-hide-saving" };
+const syncPrivacy = () => {
+  for (const [id, key] of Object.entries(PRIVACY)) $(id).checked = pref(key) === "1";
+  $("incomeAmount").type = hideIncome() ? "password" : "number";
+};
+for (const [id, key] of Object.entries(PRIVACY)) {
+  $(id).addEventListener("change", () => { setPref(key, $(id).checked ? "1" : ""); syncPrivacy(); render(); });
+}
+syncPrivacy();
 
 let tab = "money";
 const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()] };

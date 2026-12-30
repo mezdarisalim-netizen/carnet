@@ -167,6 +167,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 #alerts{margin-top:10px}
 nav button{min-width:0;padding-left:4px;padding-right:4px}
 .monthnav{margin-top:8px}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tag{font-size:12px;padding:2px 10px;border-radius:10px;background:var(--line);color:var(--mute)}.tap.debit{padding-left:44px}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px;color:var(--fg)}.check input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--accent)}.totalbar{margin-bottom:8px}.switch.unit{flex:none;margin:0}.switch.unit button{min-width:48px;min-height:36px;padding:4px 10px}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -227,6 +228,8 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <div class="menu">
 <button type="button" id="saveSwitchDay">Enregistrer ce jour</button>
 <button type="button" id="incomes">Ressources du foyer</button>
+<label class="check"><input type="checkbox" id="hideIncome">Masquer les ressources</label>
+<label class="check"><input type="checkbox" id="hideSaving">Masquer le mis de côté</label>
 <button type="button" id="notify" hidden>Activer les notifications</button>
 <button type="button" id="invite" hidden>Inviter un membre</button>
 <button type="button" id="lockButton">Activer un code</button>
@@ -275,8 +278,8 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <section class="card" id="saving"></section>
 <h2>Mis de côté prévu</h2>
 <section class="card" id="forecast"></section>
-<h2>Dépenses par famille</h2>
-<p class="mute" id="yearTotal"></p>
+<h2>Dépenses par catégorie</h2>
+<div class="between totalbar"><p class="mute" id="yearTotal"></p><div class="switch unit" role="group" aria-label="Indicateurs"><button type="button" data-unit="percent" aria-pressed="true">%</button><button type="button" data-unit="euro" aria-pressed="false">€</button></div></div>
 <div id="families"></div>
 </div>
 </main>
@@ -355,6 +358,7 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <label>Fréquence<select id="incomeMonthly"><option value="monthly">Chaque mois</option><option value="once">Une seule fois (prime, etc.)</option></select></label>
 <label>Mois de départ<select id="incomeStart"></select></label>
 <label id="incomeEndLabel">Jusqu'à<select id="incomeEnd"></select></label>
+<label class="check"><input type="checkbox" id="hideIncomeForm">Masquer le montant des ressources</label>
 <p class="bad" id="incomeError" role="alert"></p>
 <div class="actions"><button type="button" data-close="income">Annuler</button><button class="primary" id="incomeSubmit">Enregistrer</button></div>
 <div class="actions"><button type="button" class="bad" id="incomeDelete">Supprimer</button></div>

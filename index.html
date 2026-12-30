@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Carnet Maison</title>
 <style>
 :root{--bg:#ffffff;--card:#fff;--fg:#17191d;--mute:#5d6470;--line:#d9dde3;--accent:#356f43;--ok:#1b7a43;--warn:#a35a00;--bad:#b3261e;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--other:#8a8f98;color-scheme:light}
@@ -138,6 +138,23 @@ body.locked>main,body.locked>nav,body.locked>#add{visibility:hidden}
 #login[hidden]{display:none}
 #login form{width:100%;max-width:340px}
 #login form[hidden]{display:none}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hidden;overflow-x:clip}
+body{min-height:100dvh;overflow-wrap:break-word}
+input:not([type=checkbox]):not([type=radio]),select{font-size:16px;min-width:0;max-width:100%}
+input[type=date],input[type=month]{-webkit-appearance:none;appearance:none;display:block;line-height:30px;text-align:left}
+input::-webkit-date-and-time-value{text-align:left;min-height:1.45em}
+input[type=file]{overflow:hidden}
+#amount{font-size:28px!important}
+main{padding:calc(env(safe-area-inset-top) + 16px) max(14px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 150px) max(14px,env(safe-area-inset-left))}
+nav{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+#login,#lock{overflow-y:auto;align-items:flex-start;padding:calc(env(safe-area-inset-top) + 24px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+#login form,#lockForm{margin:auto}
+.lockbar{flex-wrap:wrap}
+.pair>*,.types>*,.between>*{min-width:0}
+.between>strong{text-align:center}
+dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:contain}
+@media (max-width:600px){dialog{max-height:calc(100dvh - env(safe-area-inset-top) - 12px);padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}.pair{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.cols{grid-template-columns:minmax(0,1fr) 76px 76px 40px;gap:4px;font-size:14px}.cols.two{grid-template-columns:minmax(0,1fr) 92px 48px}.cols .ico{display:none}}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">

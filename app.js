@@ -1,0 +1,904 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const DAY = 86400000;
+const LOCAL_KEY = "carnet-v2";
+const LEGACY_KEY = "carnet-maison";
+
+const docs = new Map();
+let store = null;
+let assets = null;
+let period = "month";
+let offset = 0;
+const editing = { equipment: null, expense: null, category: null };
+
+const ICONS = ["🏠", "🔑", "⚡", "💧", "📶", "🛡️", "🛒", "🍽️", "🥖", "🚗", "⛽", "🔧", "🅿️", "🚌", "✈️", "❤️", "💊", "🩺", "🎉", "🏋️", "🎬", "📺", "🎮", "👨‍👩‍👧", "🧒", "👕", "🎓", "🐾", "🎁", "💼", "🧾", "🏦", "💳", "📱", "🛋️", "🔨", "🌿", "📦", "🏷️"];
+const DEFAULT_ICONS = {
+  "Logement": "🏠", "Loyer ou crédit": "🔑", "Électricité et gaz": "⚡", "Eau": "💧", "Internet et mobile": "📶", "Assurance habitation": "🛡️",
+  "Alimentation": "🛒", "Courses": "🥖", "Restaurants": "🍽️", "Transport": "🚌", "Carburant": "⛽", "Assurance auto": "🛡️", "Entretien véhicule": "🔧", "Parking et péages": "🅿️",
+  "Santé": "❤️", "Pharmacie": "💊", "Consultations": "🩺", "Loisirs": "🎉", "Sport": "🏋️", "Sorties": "🎬", "Abonnements": "📺",
+  "Famille": "👨‍👩‍👧", "Enfants": "🧒", "Habillement": "👕", "Impôts": "🧾", "Divers": "📦"
+};
+const iconOf = c => c?.icon ?? DEFAULT_ICONS[c?.name] ?? "🏷️";
+const isMonth = v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const isShort = v => typeof v === "string" && v.length <= 80;
+
+const all = kind => [...docs.values()].filter(d => d.kind === kind);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const say = text => { $("status").textContent = text; };
+
+const isoOf = date => date.toISOString().slice(0, 10);
+const parseIso = iso => new Date(iso + "T00:00:00Z");
+const todayIso = () => {
+  const n = new Date();
+  return isoOf(new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())));
+};
+const addMonths = (iso, months) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m + months, 0)).getUTCDate();
+  return isoOf(new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))));
+};
+const daysUntil = iso => Math.round((parseIso(iso) - parseIso(todayIso())) / DAY);
+const frDate = iso => parseIso(iso).toLocaleDateString("fr-FR", { timeZone: "UTC" });
+const km = v => v.toLocaleString("fr-FR") + " km";
+const euro = cents => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+
+const isDate = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+const isCount = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+const isOptional = (v, test) => v === undefined || test(v);
+const isText = v => typeof v === "string" && v.length > 0 && v.length <= 120;
+const validators = {
+  equipment: d => isText(d.name) && isDate(d.date) && (d.type === "voiture" || isCount(d.months, 240))
+    && isOptional(d.km, v => isCount(v, 2000000))
+    && isOptional(d.kmService, v => isCount(v, 2500000)) && isOptional(d.serviceDate, isDate)
+    && (d.type !== "voiture" || d.km !== undefined),
+  category: d => isText(d.name) && isCount(d.budget, 1e11) && isCount(d.threshold, 200) && ["week", "month"].includes(d.period)
+    && isOptional(d.budgetMonth, v => isCount(v, 1e11)) && isOptional(d.budgetWeek, v => isCount(v, 1e11)) && isOptional(d.icon, v => ICONS.includes(v)),
+  fixed: d => isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isMonth(d.start) && isCount(d.day, 31) && d.day > 0
+    && isOptional(d.count, v => isCount(v, 600) && v > 0) && isOptional(d.end, isMonth)
+    && isOptional(d.product, isShort) && isOptional(d.organism, isShort) && isOptional(d.payer, isShort),
+  meta: () => true,
+  expense: d => isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
+};
+const isDoc = d => !!d && typeof d.id === "string" && /^[\w-]{1,80}$/.test(d.id) && !!validators[d.kind]?.(d);
+const clean = d => JSON.parse(JSON.stringify(d));
+
+function readJson(key) {
+  try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch { return []; }
+}
+const legacyDocs = () => [
+  ...readJson(LOCAL_KEY),
+  ...readJson(LEGACY_KEY).map(x => ({ ...x, kind: "equipment", type: x.type ?? "appareil" }))
+].filter(isDoc);
+
+function localStore() {
+  legacyDocs().forEach(d => docs.set(d.id, d));
+  const persist = () => localStorage.setItem(LOCAL_KEY, JSON.stringify([...docs.values()]));
+  return {
+    async put(d) { docs.set(d.id, d); persist(); render(); },
+    async remove(id) { docs.delete(id); persist(); try { localStorage.removeItem(LEGACY_KEY); } catch {} render(); }
+  };
+}
+
+const DEFAULT_CATEGORIES = {
+  "Logement": ["Loyer ou crédit", "Électricité et gaz", "Eau", "Internet et mobile", "Assurance habitation"],
+  "Alimentation": ["Courses", "Restaurants"],
+  "Transport": ["Carburant", "Assurance auto", "Entretien véhicule", "Parking et péages"],
+  "Santé": ["Pharmacie", "Consultations"],
+  "Loisirs": ["Sport", "Sorties", "Abonnements"],
+  "Famille": ["Enfants", "Habillement"],
+  "Impôts": [],
+  "Divers": []
+};
+
+async function seed() {
+  if (docs.has("meta-seed")) return;
+  const find = (name, parentId) => all("category").find(c => c.name === name && (c.parentId ?? null) === parentId);
+  const category = async (id, name, parentId) => {
+    const found = find(name, parentId);
+    if (found) return found.id;
+    await store.put({ kind: "category", id, name, parentId, budget: 0, period: "month", threshold: 80 });
+    return id;
+  };
+  let index = 0;
+  for (const [name, children] of Object.entries(DEFAULT_CATEGORIES)) {
+    const parentId = await category("cat-" + index, name, null);
+    for (const [i, child] of children.entries()) await category(`cat-${index}-${i}`, child, parentId);
+    index++;
+  }
+  await store.put({ kind: "meta", id: "meta-seed" });
+}
+
+function ready(newStore, message) {
+  store = newStore;
+  $("add").disabled = false;
+  say(message);
+  render();
+}
+
+async function migrate(shared, personal) {
+  const old = await personal.get();
+  for (const snap of old.docs) {
+    const d = { ...snap.data(), id: snap.id };
+    if (isDoc(d) && !docs.has(d.id)) await shared.doc(d.id).set(clean(d));
+    await personal.doc(d.id).delete();
+  }
+  if (!localStorage.getItem("carnet-migrated")) {
+    for (const d of legacyDocs()) if (!docs.has(d.id)) await shared.doc(d.id).set(clean(d));
+    localStorage.setItem("carnet-migrated", "1");
+  }
+}
+
+async function connect() {
+  const use = async name => window.claude?.use ? window.claude.use(name) : null;
+  const [db, user, files] = await Promise.all([use("db"), use("user"), use("assets")]);
+  assets = files;
+  $("invoiceLabel").hidden = !assets;
+  const uid = user ? await user.id() : null;
+  if (!db || !uid) {
+    ready(localStore(), "Mode local : non synchronisé entre téléphones.");
+    await seed();
+    return;
+  }
+  const shared = db.collection("items");
+  const remote = {
+    put: d => shared.doc(d.id).set(clean(d)),
+    remove: id => shared.doc(id).delete()
+  };
+  let initialised = false;
+  shared.onSnapshot(async snap => {
+    docs.clear();
+    snap.docs.forEach(s => { const d = { ...s.data(), id: s.id }; if (isDoc(d)) docs.set(d.id, d); });
+    if (snap.metadata.fromCache && !store) return;
+    if (!store) ready(remote, ""); else render();
+    if (initialised || snap.metadata.fromCache) return;
+    initialised = true;
+    try {
+      await migrate(shared, db.collection("data/users/" + uid));
+      await seed();
+    } catch { say("Initialisation incomplète : vérifiez vos droits d'écriture."); }
+  }, () => say("Accès aux données impossible ou connexion perdue."));
+}
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function button(text, action) {
+  const node = el("button", text);
+  node.type = "button";
+  node.addEventListener("click", action);
+  return node;
+}
+function row(...nodes) {
+  const node = el("div", "", "links");
+  node.append(...nodes);
+  return node;
+}
+
+const TITLES = { expense: ["Nouvelle dépense", "Modifier la dépense"], category: ["Nouvelle catégorie", "Modifier la catégorie"], equipment: ["Nouvel équipement", "Modifier l'équipement"] };
+const fail = (kind, text) => { $(kind + "Error").textContent = text; };
+
+function openForm(kind, id = null) {
+  editing[kind] = id;
+  $(kind + "Form").reset();
+  fail(kind, "");
+  $(kind + "Title").textContent = TITLES[kind][id ? 1 : 0];
+  $(kind + "Delete").hidden = !id;
+  $(kind + "Delete").textContent = "Supprimer";
+  $(kind + "Submit").disabled = false;
+  $(kind + "Box").showModal();
+}
+const closeForm = kind => $(kind + "Box").close();
+
+async function submit(kind, doc, after) {
+  if (!isDoc(doc)) { fail(kind, "Saisie incomplète ou invalide."); return; }
+  $(kind + "Submit").disabled = true;
+  try {
+    await store.put(doc);
+    closeForm(kind);
+    say("Enregistré.");
+    if (after) await after();
+  } catch {
+    fail(kind, "Enregistrement refusé ou impossible.");
+    $(kind + "Submit").disabled = false;
+  }
+}
+
+const toggleCar = () => {
+  const car = $("type").value === "voiture";
+  $("carFields").hidden = !car;
+  $("monthsLabel").hidden = car;
+};
+const optionalNumber = id => $(id).value === "" ? undefined : Number($(id).value);
+
+async function removeAsset(invoice) {
+  if (invoice && assets) try { await assets.delete(invoice.id); } catch { say("Ancienne facture non supprimée."); }
+}
+
+$("equipmentForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const old = docs.get(editing.equipment);
+  const doc = {
+    kind: "equipment", id: editing.equipment ?? newId(), type: $("type").value,
+    name: $("name").value.trim(), date: $("date").value, months: $("type").value === "voiture" ? undefined : optionalNumber("months"),
+    invoice: old?.invoice
+  };
+  if (doc.type === "voiture") {
+    doc.km = optionalNumber("km");
+    const inKm = optionalNumber("inKm");
+    const inYears = optionalNumber("inYears");
+    doc.kmService = inKm === undefined ? old?.kmService : doc.km + inKm;
+    doc.serviceDate = inYears === undefined ? old?.serviceDate : addMonths(todayIso(), Math.round(inYears * 12));
+  }
+  if (!isDoc(doc)) { fail("equipment", "Indiquez un nom, une date, la garantie (appareil) ou le kilométrage (voiture)."); return; }
+  const file = $("invoice").files[0];
+  let uploaded = null;
+  if (file && assets) {
+    $("equipmentSubmit").disabled = true;
+    fail("equipment", "Envoi de la facture...");
+    try {
+      const result = await assets.upload(file);
+      uploaded = { id: result.id, type: result.contentType };
+      doc.invoice = uploaded;
+    } catch (error) {
+      fail("equipment", "Facture refusée : " + (error?.message ?? "format non pris en charge"));
+      $("equipmentSubmit").disabled = false;
+      return;
+    }
+  }
+  await submit("equipment", doc, () => uploaded ? removeAsset(old?.invoice) : undefined);
+});
+
+function editEquipment(d) {
+  openForm("equipment", d?.id ?? null);
+  $("inKm").placeholder = d?.kmService !== undefined ? "Vide = garder " + km(d.kmService) : "";
+  $("inYears").placeholder = d?.serviceDate ? "Vide = garder " + frDate(d.serviceDate) : "";
+  if (d) {
+    $("type").value = d.type ?? "appareil";
+    for (const f of ["name", "date", "km"]) $(f).value = d[f] ?? "";
+    $("months").value = d.months ?? 24;
+  }
+  toggleCar();
+}
+
+function calendarLink(label, title, iso) {
+  const day = new Date(parseIso(iso) - 30 * DAY);
+  const compact = date => isoOf(date).replaceAll("-", "");
+  const link = el("a", label);
+  link.href = "https://calendar.google.com/calendar/render?" + new URLSearchParams({
+    action: "TEMPLATE", text: title, dates: compact(day) + "/" + compact(new Date(+day + DAY))
+  });
+  link.target = "_blank";
+  link.rel = "noopener";
+  return link;
+}
+
+function equipmentState(d) {
+  const car = d.type === "voiture";
+  const end = car ? d.serviceDate ?? "9999-12-31" : addMonths(d.date, d.months);
+  const lines = [], alerts = [], links = [];
+  lines.push([`Acheté le ${frDate(d.date)}`, "mute"]);
+  if (!car) {
+    const days = daysUntil(end);
+    const expired = days < 0;
+    lines.push([expired ? `Garantie expirée (échéance ${frDate(end)})` : `Garantie jusqu'au ${frDate(end)} : ${days} jours restants`, expired ? "bad" : days <= 30 ? "warn" : "ok"]);
+    if (expired) alerts.push("garantie expirée"); else if (days <= 30) alerts.push(`garantie : ${days} jours restants`);
+    if (days > 30) links.push(calendarLink("Rappel garantie", "Fin de garantie dans 30 jours : " + d.name, end));
+  }
+  if (car) {
+    lines.push(["Compteur : " + km(d.km), "mute"]);
+    if (d.kmService !== undefined) {
+      const left = d.kmService - d.km;
+      lines.push([left > 0 ? "Entretien dans " + km(left) : "Entretien kilométrique dépassé de " + km(-left), left <= 0 ? "bad" : left <= 1500 ? "warn" : "ok"]);
+      if (left <= 1500) alerts.push(left > 0 ? "entretien dans " + km(left) : "entretien dépassé (km)");
+    }
+    if (d.serviceDate) {
+      const left = daysUntil(d.serviceDate);
+      lines.push([left >= 0 ? `Entretien avant le ${frDate(d.serviceDate)} : ${left} jours restants` : `Entretien en retard de ${-left} jours`, left < 0 ? "bad" : left <= 30 ? "warn" : "ok"]);
+      if (left <= 30) alerts.push(left >= 0 ? `entretien dans ${left} jours` : "entretien en retard");
+      if (left > 30) links.push(calendarLink("Rappel entretien", "Entretien dans 30 jours : " + d.name, d.serviceDate));
+    }
+  }
+  return { end, lines, alerts, links };
+}
+
+function renderEquipment(alerts) {
+  const list = $("equipmentList");
+  list.replaceChildren();
+  const items = all("equipment").map(d => ({ d, state: equipmentState(d) })).sort((a, b) => a.state.end.localeCompare(b.state.end));
+  if (!items.length) list.append(el("p", "Aucun équipement enregistré.", "mute"));
+  for (const { d, state } of items) {
+    state.alerts.forEach(text => alerts.push(`${d.name} : ${text}`));
+    const card = el("article", "", "card");
+    card.append(el("h2", d.name), ...state.lines.map(([text, cls]) => el("p", text, cls)));
+    if (state.links.length) card.append(row(...state.links));
+    const actions = row(button("Modifier", () => editEquipment(d)));
+    if (d.invoice && /^[\w-]+$/.test(d.invoice.id)) {
+      const url = window.blobUrl(d.invoice.id);
+      if (String(d.invoice.type).startsWith("image/")) {
+        actions.prepend(button("Voir la facture", () => { $("viewerImage").src = url; $("viewer").showModal(); }));
+      } else {
+        const link = el("a", "Ouvrir la facture");
+        link.href = url; link.target = "_blank"; link.rel = "noopener";
+        actions.prepend(link);
+      }
+    }
+    card.append(actions);
+    list.append(card);
+  }
+}
+
+function range(kind, shift) {
+  const today = parseIso(todayIso());
+  if (kind === "week") {
+    const start = new Date(+today - ((today.getUTCDay() + 6) % 7) * DAY + shift * 7 * DAY);
+    return [isoOf(start), isoOf(new Date(+start + 6 * DAY))];
+  }
+  const y = today.getUTCFullYear(), m = today.getUTCMonth() + shift;
+  return [isoOf(new Date(Date.UTC(y, m, 1))), isoOf(new Date(Date.UTC(y, m + 1, 0)))];
+}
+
+const convert = (cents, from, to) => from === to ? cents : Math.round(from === "week" ? cents * 52 / 12 : cents * 12 / 52);
+
+function categoryTree() {
+  const list = all("category").sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const roots = list.filter(c => !c.parentId || !docs.has(c.parentId));
+  return roots.map(c => ({ category: c, children: list.filter(x => x.parentId === c.id) }));
+}
+
+const monthOf = e => e.month ?? e.date.slice(0, 7);
+const monthName = month => parseIso(month + "-01").toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+
+const shiftMonth = (month, n) => addMonths(month + "-01", n).slice(0, 7);
+const monthsBetween = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5)) - Number(a.slice(5));
+function lastMonth(f) {
+  const ends = [f.count ? shiftMonth(f.start, f.count - 1) : null, f.end].filter(Boolean).sort();
+  return ends[0] ?? null;
+}
+const debitName = f => f.product || docs.get(f.categoryId)?.name || "Prélèvement";
+
+function debitsFor(month) {
+  return all("fixed")
+    .filter(f => month >= f.start && (!lastMonth(f) || month <= lastMonth(f)))
+    .map(f => ({
+      id: f.id + ":" + month, fixedId: f.id, categoryId: f.categoryId, amount: f.amount, month, payer: f.payer,
+      date: addMonths(f.start + "-" + String(f.day).padStart(2, "0"), monthsBetween(f.start, month)),
+      note: [f.product, f.organism, f.count ? `${monthsBetween(f.start, month) + 1}/${f.count}` : "fixe"].filter(Boolean).join(" · ")
+    }));
+}
+
+const expensesWith = months => [...all("expense"), ...[...new Set(months)].flatMap(debitsFor)];
+
+function expensesIn(view, shift) {
+  const [from, to] = range(view, shift);
+  return expensesWith([from.slice(0, 7), to.slice(0, 7)]).filter(e => view === "month" ? monthOf(e) === from.slice(0, 7) : e.date >= from && e.date <= to);
+}
+
+function fillMonths(selected) {
+  const base = $("expenseDate").value || todayIso();
+  const months = new Set(Array.from({ length: 25 }, (_, i) => addMonths(base.slice(0, 7) + "-01", i - 12).slice(0, 7)));
+  months.add(selected);
+  $("expenseMonth").replaceChildren(...[...months].sort().map(m => new Option(monthName(m), m)));
+  $("expenseMonth").value = selected;
+}
+
+function budgetOf(c, view) {
+  const month = c.budgetMonth ?? (c.period === "month" ? c.budget : 0);
+  const week = c.budgetWeek ?? (c.period === "week" ? c.budget : 0);
+  return view === "month" ? month || convert(week, "week", "month") : week || convert(month, "month", "week");
+}
+const groupBudget = (category, children, view) => budgetOf(category, view) || children.reduce((s, c) => s + budgetOf(c, view), 0);
+
+function totals(view, shift) {
+  const expenses = expensesIn(view, shift);
+  const own = id => expenses.filter(e => e.categoryId === id).reduce((s, e) => s + e.amount, 0);
+  return categoryTree().map(({ category, children }) => {
+    const subs = children.map(c => ({ category: c, spent: own(c.id), budget: budgetOf(c, view) }));
+    return { category, budget: groupBudget(category, children, view), spent: own(category.id) + subs.reduce((s, x) => s + x.spent, 0), subs };
+  });
+}
+
+const percent = line => line.budget > 0 ? Math.round(line.spent * 100 / line.budget) : null;
+const level = line => {
+  const p = percent(line);
+  return p === null ? "mute" : p > 100 ? "bad" : p >= line.category.threshold ? "warn" : "ok";
+};
+
+function budgetAlerts(alerts) {
+  for (const view of ["week", "month"]) {
+    for (const root of totals(view, 0)) {
+      for (const line of [root, ...root.subs]) {
+        const c = line.category;
+        const explicit = view === "month"
+          ? (c.budgetMonth ?? (c.period === "month" ? c.budget : 0)) > 0 || (line === root && !budgetOf(c, "week") && line.budget > 0)
+          : (c.budgetWeek ?? (c.period === "week" ? c.budget : 0)) > 0;
+        const p = percent(line);
+        if (explicit && p !== null && p >= c.threshold) {
+          alerts.push(`${iconOf(c)} ${c.name} : ${p} % du budget ${view === "week" ? "de la semaine" : "du mois"}${p > 100 ? " (dépassé)" : ""}`);
+        }
+      }
+    }
+  }
+}
+
+function svg(tag, attributes) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  Object.entries(attributes).forEach(([k, v]) => node.setAttribute(k, v));
+  return node;
+}
+
+const COLORS = ["#4d9164", "#5283c8", "#c98443", "#8870c9", "#c1668f", "#4c9a9a", "#a5923e", "#c36b5e", "#6678cc", "#9c7b5b"];
+let hidden = new Set(readJson("carnet-hidden"));
+
+function renderDonut(lines) {
+  const chips = $("chips");
+  chips.replaceChildren();
+  lines.forEach((line, i) => {
+    const chip = el("label", "", "chip");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = !hidden.has(line.category.id);
+    box.addEventListener("change", () => {
+      if (box.checked) hidden.delete(line.category.id);
+      else hidden.add(line.category.id);
+      try { localStorage.setItem("carnet-hidden", JSON.stringify([...hidden])); } catch {}
+      render();
+    });
+    const dot = el("span", "", "dot");
+    dot.style.background = COLORS[i % COLORS.length];
+    chip.append(box, dot, `${iconOf(line.category)} ${line.category.name}`);
+    chips.append(chip);
+  });
+  const slices = lines
+    .map((line, i) => ({ name: line.category.name, id: line.category.id, value: line.spent, color: COLORS[i % COLORS.length] }))
+    .filter(x => x.value > 0 && !hidden.has(x.id));
+  const total = slices.reduce((sum, x) => sum + x.value, 0);
+  $("donutTotal").textContent = euro(total);
+  const pie = $("pie");
+  pie.replaceChildren();
+  const length = 2 * Math.PI * .84;
+  const ring = (color, share, start) => {
+    const circle = svg("circle", { r: .84, fill: "none", "stroke-width": .32, transform: "rotate(-90)" });
+    circle.style.stroke = color;
+    const gap = share < 1 && share > .01 ? .006 : 0;
+    circle.setAttribute("stroke-dasharray", `${(share - gap) * length} ${(1 - share + gap) * length}`);
+    circle.setAttribute("stroke-dashoffset", String(-start * length));
+    pie.append(circle);
+    return circle;
+  };
+  if (!total) { ring("var(--line)", 1, 0); return; }
+  let start = 0;
+  for (const slice of slices) {
+    const share = slice.value / total;
+    const title = svg("title", {});
+    title.textContent = `${slice.name} : ${euro(slice.value)} (${Math.round(share * 100)} %)`;
+    ring(slice.color, share, start).append(title);
+    start += share;
+  }
+}
+
+function weekColumn() {
+  const [from, to] = range(period, offset);
+  if (period === "week") {
+    const month = offset === 0 ? todayIso().slice(0, 7) : from.slice(0, 7);
+    return { month, from, to };
+  }
+  if (offset !== 0) return null;
+  const [start, end] = range("week", 0);
+  return { month: from.slice(0, 7), from: start < from ? from : start, to: end > to ? to : end };
+}
+
+function renderRecap(tree) {
+  const column = weekColumn();
+  const month = column?.month ?? range("month", offset)[0].slice(0, 7);
+  const expenses = expensesWith([month, column?.from.slice(0, 7) ?? month, column?.to.slice(0, 7) ?? month]);
+  const sum = (ids, test) => expenses.filter(e => ids.includes(e.categoryId) && test(e)).reduce((s, e) => s + e.amount, 0);
+  const inMonth = e => monthOf(e) === month;
+  const inWeek = e => e.date >= column.from && e.date <= column.to;
+  const cols = column ? "cols" : "cols two";
+  const short = iso => parseIso(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+  const box = $("recap");
+  box.replaceChildren();
+  const head = el("div", "", cols + " head");
+  head.append(el("span", "Catégorie"));
+  const allIds = tree.flatMap(({ category, children }) => [category.id, ...children.map(c => c.id)]);
+  const heading = (label, amount) => {
+    const node = el("span", "", "sumhead");
+    node.append(el("span", label), el("strong", euro(amount), "num"));
+    return node;
+  };
+  if (column) head.append(heading(column.from.slice(0, 7) === column.to.slice(0, 7) ? `${parseIso(column.from).getUTCDate()}-${short(column.to)}` : `${short(column.from)} - ${short(column.to)}`, sum(allIds, inWeek)));
+  head.append(heading("Mois", sum(allIds, inMonth)), el("span", "Utilisé"));
+  box.append(head);
+
+  const entry = (category, ids, budget, color) => {
+    const spentMonth = sum(ids, inMonth);
+    const spentWeek = column ? sum(ids, inWeek) : 0;
+    const ratioSpent = period === "week" ? spentWeek : spentMonth;
+    const limit = budget;
+    const line = { category, spent: ratioSpent, budget: limit };
+    const p = percent(line);
+    const node = button("", () => editCategory(category));
+    node.className = "tap";
+    const values = el("span", "", cols);
+    const name = el("span", "", "name");
+    name.append(badge(category, color), el(color ? "strong" : "span", category.name));
+    values.append(name);
+    if (column) values.append(el("span", euro(spentWeek)));
+    values.append(el("strong", euro(spentMonth)), el("strong", p === null ? "-" : p + " %", p === null ? "mute" : level(line) === "ok" ? "" : level(line)));
+    node.append(values);
+    if (p !== null) {
+      node.append(progress(line), el("small", `Budget de ${euro(limit)}${p > 100 ? " : dépassé" : ""}`, "mute"));
+    }
+    return node;
+  };
+
+  tree.forEach(({ category, children }, i) => {
+    const color = COLORS[i % COLORS.length];
+    const budget = groupBudget(category, children, period);
+    const group = el("div", "", "group");
+    const ids = [category.id, ...children.map(c => c.id)];
+    group.append(entry(category, ids, budget, color));
+    if (children.length) {
+      const more = el("details");
+      more.open = openGroups.has("recap-" + category.id);
+      more.addEventListener("toggle", () => more.open ? openGroups.add("recap-" + category.id) : openGroups.delete("recap-" + category.id));
+      more.append(el("summary", children.length === 1 ? "Afficher la sous-catégorie" : `Afficher les ${children.length} sous-catégories`), ...children.map(c => entry(c, [c.id], budgetOf(c, period))));
+      group.append(more);
+    }
+    box.append(group);
+  });
+}
+
+function badge(category, color) {
+  const node = el("span", iconOf(category), "ico");
+  node.setAttribute("aria-hidden", "true");
+  node.style.background = (color ?? "#7d8f89") + "26";
+  return node;
+}
+
+const rootOf = id => {
+  const category = docs.get(id);
+  return docs.get(category?.parentId) ?? category;
+};
+
+function grouped(items) {
+  const groups = new Map();
+  for (const item of items) {
+    const root = rootOf(item.categoryId);
+    const key = root?.id ?? "";
+    if (!groups.has(key)) groups.set(key, { category: root, items: [], total: 0 });
+    const group = groups.get(key);
+    group.items.push(item);
+    group.total += item.amount;
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total);
+}
+
+function fold(key, defaultOpen, className, header, content) {
+  const node = el("details", "", className);
+  node.open = defaultOpen !== openGroups.has(key);
+  node.addEventListener("toggle", () => node.open === defaultOpen ? openGroups.delete(key) : openGroups.add(key));
+  const summary = el("summary");
+  summary.append(...header);
+  node.append(summary, ...content);
+  return node;
+}
+
+function groupNode(prefix, group, renderItem) {
+  const rootId = group.category?.id;
+  const direct = group.items.filter(item => item.categoryId === rootId || !docs.has(item.categoryId));
+  const children = all("category").filter(c => rootId && c.parentId === rootId);
+  const subgroups = children
+    .map(category => ({ category, items: group.items.filter(item => item.categoryId === category.id) }))
+    .filter(sub => sub.items.length)
+    .map(sub => ({ ...sub, total: sub.items.reduce((sum, item) => sum + item.amount, 0) }))
+    .sort((a, b) => b.total - a.total);
+  const header = (category, amount) => [badge(category), el("span", category?.name ?? "Sans catégorie", "grow"), el("strong", euro(amount), "num")];
+  return fold(`${prefix}-${rootId}`, false, "catfold", header(group.category, group.total), [
+    ...direct.map(renderItem),
+    ...subgroups.map(sub => fold(`${prefix}-${sub.category.id}`, false, "subfold", header(sub.category, sub.total), sub.items.map(renderItem)))
+  ]);
+}
+
+function renderDebits() {
+  const month = todayIso().slice(0, 7);
+  const list = all("fixed").filter(f => !lastMonth(f) || lastMonth(f) >= month).sort((a, b) => a.day - b.day);
+  const box = $("fixedList");
+  box.replaceChildren();
+  if (!list.length) { box.append(el("p", "Aucun prélèvement. Choisissez « Fixe » ou « Échéances » en ajoutant une dépense.", "mute")); return; }
+  const total = list.filter(f => f.start <= month).reduce((s, f) => s + f.amount, 0);
+  box.append(el("p", `Ce mois : ${euro(total)}`, "mute"));
+  const renderItem = f => {
+    const node = button("", () => editDebit(f));
+    node.className = "tap";
+    const top = el("span", "", "line");
+    top.append(el("span", debitName(f)), el("strong", euro(f.amount), "num"));
+    top.className = "between";
+    node.append(top);
+    const details = [f.organism, `le ${f.day} du mois`];
+    if (f.count) {
+      const paid = Math.max(0, Math.min(f.count, monthsBetween(f.start, month) + 1));
+      details.push(`${paid}/${f.count}, reste ${f.count - paid}`, "fin " + monthName(lastMonth(f)));
+      const bar = el("div", "", "bar ok");
+      const fill = el("i");
+      fill.style.width = (paid * 100 / f.count) + "%";
+      bar.append(fill);
+      node.append(bar);
+    } else details.push(f.end ? "jusqu'en " + monthName(f.end) : "sans fin");
+    if (f.start > month) details.push("début " + monthName(f.start));
+    node.append(el("small", details.filter(Boolean).join(" · "), "mute"));
+    return node;
+  };
+  box.append(...grouped(list).map(group => groupNode("debit", group, renderItem)));
+}
+
+function progress(line) {
+  const p = percent(line);
+  const bar = el("div", "", "bar " + level(line));
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-valuenow", String(p ?? 0));
+  const fill = el("i");
+  fill.style.width = Math.min(p ?? 0, 100) + "%";
+  bar.append(fill);
+  return bar;
+}
+
+function categoryButton(line) {
+  const node = button("", () => editCategory(line.category));
+  node.className = "tap";
+  const top = el("span", "", "line");
+  top.append(badge(line.category), el("span", line.category.name), el("span", line.budget ? `${euro(line.spent)} / ${euro(line.budget)}` : euro(line.spent), "num"));
+  node.append(top);
+  const p = percent(line);
+  if (p !== null) node.append(progress(line), el("small", `${p} %${p > 100 ? " : dépassé" : p >= line.category.threshold ? " : seuil atteint" : ""}`, level(line)));
+  return node;
+}
+
+const openGroups = new Set();
+function renderSummary(lines) {
+  const box = $("summary");
+  box.replaceChildren();
+  if (!lines.length) { box.append(el("p", "Aucune catégorie.", "mute")); return; }
+  for (const line of lines) {
+    const card = el("section", "", "card");
+    card.append(categoryButton(line));
+    if (line.subs.length) {
+      const group = el("details");
+      group.open = openGroups.has(line.category.id);
+      group.addEventListener("toggle", () => group.open ? openGroups.add(line.category.id) : openGroups.delete(line.category.id));
+      group.append(el("summary", `Sous-catégories (${line.subs.length})`), ...line.subs.map(categoryButton));
+      card.append(group);
+    }
+    box.append(card);
+  }
+}
+
+function renderExpenses() {
+  const [from, to] = range(period, offset);
+  $("periodLabel").textContent = period === "week"
+    ? `Semaine du ${frDate(from)} au ${frDate(to)}`
+    : parseIso(from).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+  const lines = totals(period, offset);
+  renderSummary(lines);
+  renderDonut(lines);
+  renderRecap(categoryTree());
+  renderDebits();
+  const list = $("expenseList");
+  list.replaceChildren();
+  const expenses = expensesIn(period, offset).sort((a, b) => b.date.localeCompare(a.date));
+  if (!expenses.length) list.append(el("p", "Aucune dépense. Touchez « + Dépense » pour commencer.", "mute"));
+  const renderItem = e => {
+    const item = button("", () => e.fixedId ? editDebit(docs.get(e.fixedId)) : editExpense(e));
+    item.className = "tap";
+    const top = el("span", "", "between");
+    top.append(el("span", e.note || "Dépense du " + frDate(e.date)), el("span", euro(e.amount), "num"));
+    item.append(top, el("small", [e.note ? frDate(e.date) : "", monthOf(e) === e.date.slice(0, 7) ? "" : "pour " + monthName(monthOf(e)), e.payer].filter(Boolean).join(" · "), "mute"));
+    return item;
+  };
+  list.append(...grouped(expenses).map(group => groupNode("expense", group, renderItem)));
+}
+
+function render() {
+  const alerts = [];
+  renderEquipment(alerts);
+  renderExpenses();
+  budgetAlerts(alerts);
+  const box = $("alerts");
+  box.hidden = !alerts.length;
+  box.replaceChildren(el("h2", `Alertes (${alerts.length})`), ...alerts.map(text => el("p", text, "bad")));
+}
+
+const mode = () => document.querySelector('input[name="mode"]:checked').value;
+function applyMode() {
+  const value = mode(), debit = value !== "once", plan = value === "installments";
+  $("monthLabel").hidden = debit;
+  $("debitFields").hidden = !debit;
+  $("countLabel").hidden = !plan;
+  $("amountText").textContent = debit ? "Montant de chaque prélèvement (€)" : "Montant (€)";
+  $("dateText").textContent = debit ? "Premier prélèvement" : "Date";
+  $("productText").textContent = plan ? "Produit financé" : "Libellé (facultatif)";
+  $("organismText").textContent = plan ? "Organisme de prélèvement" : "Organisme (facultatif)";
+}
+
+function editDebit(f) {
+  editExpense({ id: f.id, categoryId: f.categoryId, amount: f.amount, date: f.start + "-" + String(f.day).padStart(2, "0"), payer: f.payer, debit: f });
+}
+
+function editExpense(e) {
+  if (!all("category").length) { say("Créez d'abord une catégorie."); return; }
+  openForm("expense", e?.id ?? null);
+  const options = [];
+  for (const { category, children } of categoryTree()) {
+    if (!children.length) { options.push(new Option(category.name, category.id)); continue; }
+    const group = document.createElement("optgroup");
+    group.label = category.name;
+    group.append(...children.map(c => new Option(c.name, c.id)));
+    if (all("expense").some(x => x.id === e?.id && x.categoryId === category.id)) group.prepend(new Option(category.name, category.id));
+    options.push(group);
+  }
+  $("expenseCategory").replaceChildren(...options);
+  let payer = "", last = "";
+  try { payer = localStorage.getItem("carnet-payer") ?? ""; last = localStorage.getItem("carnet-category") ?? ""; } catch {}
+  const categoryId = e?.categoryId ?? last;
+  if ([...$("expenseCategory").options].some(o => o.value === categoryId)) $("expenseCategory").value = categoryId;
+  $("amount").value = e ? (e.amount / 100).toFixed(2) : "";
+  $("expenseDate").value = e?.date ?? todayIso();
+  fillMonths(e ? monthOf(e) : todayIso().slice(0, 7));
+  monthChosen = !!e && monthOf(e) !== e.date.slice(0, 7);
+  $("payer").value = e ? e.payer ?? "" : payer;
+  $("note").value = e?.note ?? "";
+  const debit = e?.debit;
+  if (debit) $("expenseDate").value = addMonths(debit.start + "-" + String(debit.day).padStart(2, "0"), 0);
+  const value = debit ? debit.count ? "installments" : "fixed" : "once";
+  document.querySelectorAll('input[name="mode"]').forEach(r => { r.checked = r.value === value; });
+  $("modes").hidden = false;
+  document.querySelector('input[name="mode"][value="once"]').disabled = !!debit;
+  $("product").value = debit?.product ?? "";
+  $("organism").value = debit?.organism ?? "";
+  $("count").value = debit?.count ?? "";
+  $("stopFixed").hidden = !debit || (!!lastMonth(debit) && lastMonth(debit) <= todayIso().slice(0, 7));
+  applyMode();
+}
+
+let chosenIcon = "🏷️";
+function pickIcon(icon) {
+  chosenIcon = icon;
+  $("icons").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.textContent === icon)));
+}
+
+function editCategory(c) {
+  openForm("category", c?.id ?? null);
+  const parents = categoryTree().filter(t => t.category.id !== c?.id).map(t => new Option(t.category.name, t.category.id));
+  $("parent").replaceChildren(new Option("Aucune", ""), ...parents);
+  $("icons").replaceChildren(...ICONS.map(icon => button(icon, () => pickIcon(icon))));
+  pickIcon(c ? iconOf(c) : "🏷️");
+  if (!c) return;
+  $("categoryName").value = c.name;
+  $("parent").value = c.parentId ?? "";
+  const month = c.budgetMonth ?? (c.period === "month" ? c.budget : 0);
+  const week = c.budgetWeek ?? (c.period === "week" ? c.budget : 0);
+  $("budgetMonth").value = month ? (month / 100).toFixed(2) : "";
+  $("budgetWeek").value = week ? (week / 100).toFixed(2) : "";
+  $("threshold").value = c.threshold;
+}
+
+async function saveDebit(plan) {
+  const current = docs.get(editing.expense);
+  const old = current?.kind === "fixed" ? current : undefined;
+  const converted = current?.kind === "expense" ? current : undefined;
+  const date = $("expenseDate").value;
+  if (!date) { fail("expense", "Indiquez la date du premier prélèvement."); return; }
+  const doc = {
+    kind: "fixed", id: old?.id ?? newId(), categoryId: $("expenseCategory").value,
+    amount: Math.round(Number($("amount").value) * 100), start: date.slice(0, 7), day: Number(date.slice(8)),
+    count: plan ? Number($("count").value) : undefined, end: old?.end,
+    product: $("product").value.trim(), organism: $("organism").value.trim(), payer: $("payer").value.trim()
+  };
+  if (plan && (!(doc.count >= 2) || !doc.product || !doc.organism)) { fail("expense", "Indiquez le nombre de prélèvements, le produit et l'organisme."); return; }
+  if (!isDoc(doc)) { fail("expense", "Saisie incomplète ou invalide."); return; }
+  const month = todayIso().slice(0, 7);
+  const changed = old && (old.amount !== doc.amount || old.categoryId !== doc.categoryId);
+  const sameSchedule = old && old.start === doc.start && old.count === doc.count;
+  if (changed && sameSchedule && old.start < month && (!lastMonth(old) || lastMonth(old) >= month)) {
+    const paid = monthsBetween(old.start, month);
+    const next = { ...doc, id: newId(), start: month, count: old.count ? old.count - paid : undefined };
+    if (!isDoc(next)) { fail("expense", "Saisie incomplète ou invalide."); return; }
+    try {
+      await store.put(next);
+      await store.put({ ...old, end: shiftMonth(month, -1) });
+      closeForm("expense");
+      say("Nouveau montant appliqué à partir de ce mois.");
+    } catch { fail("expense", "Enregistrement refusé ou impossible."); }
+    return;
+  }
+  await submit("expense", doc, converted && (async () => {
+    try { await store.remove(converted.id); }
+    catch { say("Prélèvement créé, mais l'ancienne dépense n'a pas été supprimée."); }
+  }));
+}
+
+$("expenseForm").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!docs.has($("expenseCategory").value)) { fail("expense", "Choisissez une catégorie."); return; }
+  try { localStorage.setItem("carnet-payer", $("payer").value.trim()); localStorage.setItem("carnet-category", $("expenseCategory").value); } catch {}
+  if (mode() !== "once") { saveDebit(mode() === "installments"); return; }
+  submit("expense", {
+    kind: "expense", id: editing.expense ?? newId(), categoryId: $("expenseCategory").value,
+    amount: Math.round(Number($("amount").value) * 100), date: $("expenseDate").value, month: $("expenseMonth").value, payer: $("payer").value.trim(), note: $("note").value.trim()
+  });
+});
+
+$("categoryForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const id = editing.category ?? newId();
+  const parentId = $("parent").value;
+  if (parentId && all("category").some(c => c.parentId === id)) { fail("category", "Une catégorie avec sous-catégories ne peut pas devenir sous-catégorie."); return; }
+  submit("category", {
+    kind: "category", id, parentId: parentId || null, name: $("categoryName").value.trim(),
+    budget: 0, period: "month", icon: chosenIcon,
+    budgetMonth: Math.round(Number($("budgetMonth").value) * 100), budgetWeek: Math.round(Number($("budgetWeek").value) * 100), threshold: Number($("threshold").value)
+  });
+});
+
+async function removeDoc(kind, id) {
+  const doc = docs.get(id);
+  if (kind === "category" && (all("expense").some(e => e.categoryId === id) || all("fixed").some(e => e.categoryId === id) || all("category").some(c => c.parentId === id))) {
+    fail(kind, "Supprimez d'abord ses dépenses et ses sous-catégories.");
+    return;
+  }
+  await store.remove(id);
+  closeForm(kind);
+  if (kind === "equipment") await removeAsset(doc?.invoice);
+}
+
+for (const kind of ["equipment", "expense", "category"]) {
+  $(kind + "Delete").addEventListener("click", async () => {
+    const node = $(kind + "Delete");
+    if (node.textContent === "Supprimer") { node.textContent = "Confirmer la suppression"; return; }
+    try { await removeDoc(kind, editing[kind]); } catch { fail(kind, "Suppression impossible."); }
+  });
+}
+document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener("change", () => {
+  applyMode();
+  if (mode() !== "once" && !$("product").value) $("product").value = $("note").value.trim().slice(0, 80);
+}));
+$("stopFixed").addEventListener("click", async () => {
+  try {
+    await store.put({ ...docs.get(editing.expense), end: todayIso().slice(0, 7) });
+    closeForm("expense");
+    say("Prélèvement arrêté après ce mois.");
+  } catch { fail("expense", "Enregistrement impossible."); }
+});
+document.querySelectorAll("[data-close]").forEach(node => node.addEventListener("click", () => closeForm(node.dataset.close)));
+$("type").addEventListener("change", toggleCar);
+let monthChosen = false;
+$("expenseMonth").addEventListener("change", () => { monthChosen = true; });
+$("expenseDate").addEventListener("change", () => {
+  if ($("expenseDate").value) fillMonths(monthChosen ? $("expenseMonth").value : $("expenseDate").value.slice(0, 7));
+});
+
+let tab = "money";
+const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()] };
+$("add").addEventListener("click", () => ADD[tab][1]());
+
+document.querySelectorAll("[data-tab]").forEach(node => node.addEventListener("click", () => {
+  tab = node.dataset.tab;
+  document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", String(b === node)));
+  for (const id of Object.keys(ADD)) $(id).hidden = id !== tab;
+  $("add").textContent = ADD[tab][0];
+  scrollTo(0, 0);
+}));
+document.querySelectorAll("[data-period]").forEach(node => node.addEventListener("click", () => {
+  document.querySelectorAll("[data-period]").forEach(b => b.setAttribute("aria-pressed", String(b === node)));
+  period = node.dataset.period;
+  offset = 0;
+  render();
+}));
+$("previous").addEventListener("click", () => { offset--; render(); });
+$("next").addEventListener("click", () => { offset++; render(); });
+
+render();
+connect().catch(() => ready(localStore(), "Mode local : non synchronisé entre téléphones."));

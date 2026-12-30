@@ -330,13 +330,27 @@ function renderEquipment(alerts) {
   }
 }
 
+// Réglage partagé par le foyer : à partir de ce jour, on passe au mois suivant (0 = désactivé).
+const switchDay = () => {
+  const day = docs.get("meta-settings")?.switchDay;
+  return Number.isInteger(day) && day >= 1 && day <= 31 ? day : 0;
+};
+const budgetMonthOf = date => {
+  const day = switchDay(), month = date.slice(0, 7);
+  if (!day) return month;
+  const last = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate();
+  return Number(date.slice(8)) >= Math.min(day, last) ? addMonths(month + "-01", 1).slice(0, 7) : month;
+};
+const currentMonth = () => budgetMonthOf(todayIso());
+
 function range(kind, shift) {
   const today = parseIso(todayIso());
   if (kind === "week") {
     const start = new Date(+today - ((today.getUTCDay() + 6) % 7) * DAY + shift * 7 * DAY);
     return [isoOf(start), isoOf(new Date(+start + 6 * DAY))];
   }
-  const y = today.getUTCFullYear(), m = today.getUTCMonth() + shift;
+  const current = currentMonth();
+  const y = Number(current.slice(0, 4)), m = Number(current.slice(5)) - 1 + shift;
   return [isoOf(new Date(Date.UTC(y, m, 1))), isoOf(new Date(Date.UTC(y, m + 1, 0)))];
 }
 
@@ -406,27 +420,19 @@ const level = line => {
   return p === null ? "mute" : p > 100 ? "bad" : p >= line.category.threshold ? "warn" : "ok";
 };
 
-// Contrôle la période en cours, le mois suivant (dépenses déjà saisies) et la période affichée.
+// Uniquement la période sélectionnée (mois ou semaine).
 function budgetAlerts(alerts) {
-  for (const view of ["week", "month"]) {
-    const shifts = new Set(view === "month" ? [0, 1] : [0]);
-    if (period === view) shifts.add(offset);
-    for (const shift of [...shifts].sort((a, b) => a - b)) {
-      const [from] = range(view, shift);
-      const when = view === "week"
-        ? (shift === 0 ? "de la semaine" : "de la semaine du " + frDate(from))
-        : (shift === 0 ? "du mois" : "de " + monthName(from.slice(0, 7)));
-      for (const root of totals(view, shift)) {
-        for (const line of [root, ...root.subs]) {
-          const c = line.category;
-          const explicit = view === "month"
-            ? (c.budgetMonth ?? (c.period === "month" ? c.budget : 0)) > 0 || (line === root && !budgetOf(c, "week") && line.budget > 0)
-            : (c.budgetWeek ?? (c.period === "week" ? c.budget : 0)) > 0;
-          const p = percent(line);
-          if (explicit && p !== null && p >= c.threshold) {
-            alerts.push(`${iconOf(c)} ${c.name} : ${p} % du budget ${when}${p > 100 ? " (dépassé)" : ""}`);
-          }
-        }
+  const [from] = range(period, offset);
+  const when = period === "week" ? "de la semaine" : "de " + monthName(from.slice(0, 7));
+  for (const root of totals(period, offset)) {
+    for (const line of [root, ...root.subs]) {
+      const c = line.category;
+      const explicit = period === "month"
+        ? (c.budgetMonth ?? (c.period === "month" ? c.budget : 0)) > 0 || (line === root && !budgetOf(c, "week") && line.budget > 0)
+        : (c.budgetWeek ?? (c.period === "week" ? c.budget : 0)) > 0;
+      const p = percent(line);
+      if (explicit && p !== null && p >= c.threshold) {
+        alerts.push(`${iconOf(c)} ${c.name} : ${p} % du budget ${when}${p > 100 ? " (dépassé)" : ""}`);
       }
     }
   }
@@ -491,11 +497,13 @@ function renderDonut(lines) {
 function weekColumn() {
   const [from, to] = range(period, offset);
   if (period === "week") {
-    const month = offset === 0 ? todayIso().slice(0, 7) : from.slice(0, 7);
+    const month = offset === 0 ? currentMonth() : from.slice(0, 7);
     return { month, from, to };
   }
   if (offset !== 0) return null;
   const [start, end] = range("week", 0);
+  // Après le jour de bascule, la semaine en cours est affichée en entier.
+  if (from.slice(0, 7) !== todayIso().slice(0, 7)) return { month: from.slice(0, 7), from: start, to: end };
   return { month: from.slice(0, 7), from: start < from ? from : start, to: end > to ? to : end };
 }
 
@@ -656,8 +664,9 @@ function renderDebits() {
   const box = $("fixedList");
   box.replaceChildren();
   if (!list.length) { box.append(el("p", "Aucun prélèvement. Choisissez « Fixe » ou « Échéances » en ajoutant une dépense.", "mute")); return; }
-  const total = list.filter(f => f.start <= month).reduce((s, f) => s + f.amount, 0);
-  box.append(el("p", `Ce mois : ${euro(total)}`, "mute"));
+  const shown = currentMonth();
+  const total = debitsFor(shown).reduce((s, d) => s + d.amount, 0);
+  box.append(el("p", `${monthName(shown)} : ${euro(total)}`, "mute"));
   const renderItem = f => {
     const node = button("", () => editDebit(f));
     node.className = "tap";
@@ -796,8 +805,8 @@ function editExpense(e) {
   if ([...$("expenseCategory").options].some(o => o.value === categoryId)) $("expenseCategory").value = categoryId;
   $("amount").value = e ? (e.amount / 100).toFixed(2) : "";
   $("expenseDate").value = e?.date ?? todayIso();
-  fillMonths(e ? monthOf(e) : todayIso().slice(0, 7));
-  monthChosen = !!e && monthOf(e) !== e.date.slice(0, 7);
+  fillMonths(e ? monthOf(e) : currentMonth());
+  monthChosen = !!e && monthOf(e) !== budgetMonthOf(e.date);
   $("payer").value = e ? e.payer ?? "" : payer;
   $("note").value = e?.note ?? "";
   const debit = e?.debit;
@@ -928,7 +937,18 @@ $("type").addEventListener("change", toggleCar);
 let monthChosen = false;
 $("expenseMonth").addEventListener("change", () => { monthChosen = true; });
 $("expenseDate").addEventListener("change", () => {
-  if ($("expenseDate").value) fillMonths(monthChosen ? $("expenseMonth").value : $("expenseDate").value.slice(0, 7));
+  if ($("expenseDate").value) fillMonths(monthChosen ? $("expenseMonth").value : budgetMonthOf($("expenseDate").value));
+});
+
+$("profileButton").addEventListener("click", () => { $("switchDay").value = switchDay() || ""; });
+$("saveSwitchDay").addEventListener("click", async () => {
+  const value = $("switchDay").value.trim(), day = value === "" ? 0 : Number(value);
+  if (!store || !Number.isInteger(day) || day < 0 || day > 31) { say("Jour invalide : saisissez un nombre de 1 à 31."); return; }
+  try {
+    offset = 0;
+    await store.put({ kind: "meta", id: "meta-settings", switchDay: day });
+    say(day ? `Mois suivant affiché à partir du ${day} de chaque mois.` : "Passage anticipé au mois suivant désactivé.");
+  } catch { say("Enregistrement refusé ou impossible."); }
 });
 
 let tab = "money";

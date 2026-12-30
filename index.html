@@ -220,7 +220,10 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <p class="mute" id="profileLabel">Connecté avec l'adresse</p>
 <p><strong id="profileEmail">Aucun compte (mode local)</strong></p>
 <p class="mute" id="profileHome"></p>
+<label>Afficher le mois suivant à partir du jour<input id="switchDay" type="number" min="1" max="31" inputmode="numeric" placeholder="Désactivé"></label>
+<p class="mute"><small>Exemple : 26. Laissez vide pour désactiver.</small></p>
 <div class="menu">
+<button type="button" id="saveSwitchDay">Enregistrer ce jour</button>
 <button type="button" id="notify" hidden>Activer les notifications</button>
 <button type="button" id="invite" hidden>Inviter un membre</button>
 <button type="button" id="lockButton">Activer un code</button>
@@ -230,6 +233,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 </div>
 </dialog>
 <p id="status" role="status" class="mute">Chargement des données...</p>
+
 <section id="alerts" class="card" hidden></section>
 
 <div id="money">

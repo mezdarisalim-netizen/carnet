@@ -102,9 +102,6 @@ dialog h3{font-size:21px;margin-bottom:14px}
 .types input:checked+span{background:var(--card);color:var(--accent)}
 .types input:focus-visible+span{outline:3px solid var(--accent2)}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px;margin-bottom:12px}
-#icons button{padding:0;font-size:22px;min-height:46px}
-#icons button[aria-pressed="true"]{border:2px solid var(--accent);background:var(--line)}
 .ico{display:inline-flex;flex:none;width:34px;height:34px;align-items:center;justify-content:center;border-radius:11px;font-size:18px}
 .line{display:flex;align-items:center;gap:10px;width:100%}
 .line>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
@@ -170,6 +167,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 nav button{min-width:0;padding-left:4px;padding-right:4px}
 .monthnav{margin-top:8px}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tag{font-size:12px;padding:2px 10px;border-radius:10px;background:var(--line);color:var(--mute)}.tap.debit{padding-left:44px}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px;color:var(--fg)}.check input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--accent)}.totalbar{margin-bottom:8px}.switch.unit{flex:none;margin:0}.switch.unit button{min-width:48px;min-height:36px;padding:4px 10px}
+#saveSwitchDay::before{content:"💾";margin-right:8px}#incomes::before{content:"💶";margin-right:8px}#people::before{content:"👥";margin-right:8px}#notify::before{content:"🔔";margin-right:8px}#invite::before{content:"✉️";margin-right:8px}#lockButton::before{content:"🔒";margin-right:8px}#changePassword::before{content:"🔑";margin-right:8px}#logout::before{content:"🚪";margin-right:8px}#profileClose::before{content:"✖️";margin-right:8px}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -230,8 +228,8 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <div class="menu">
 <button type="button" id="saveSwitchDay">Enregistrer ce jour</button>
 <button type="button" id="incomes">Ressources du foyer</button>
-<label class="check"><input type="checkbox" id="hideIncome">Masquer les ressources</label>
-<label class="check"><input type="checkbox" id="hideSaving">Masquer le mis de côté</label>
+<label class="check"><input type="checkbox" id="hideIncome">🙈 Masquer les ressources</label>
+<label class="check"><input type="checkbox" id="hideSaving">🙈 Masquer le mis de côté</label>
 <button type="button" id="people" hidden>Membres du foyer</button>
 <button type="button" id="notify" hidden>Activer les notifications</button>
 <button type="button" id="invite" hidden>Inviter un membre</button>
@@ -303,7 +301,7 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <label><span id="amountText">Montant (€)</span><input id="amount" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
 <label>Catégorie<select id="expenseCategory"></select></label>
 <label><span id="dateText">Date</span><input id="expenseDate" type="date"></label>
-<label id="monthLabel">Mois concerné<select id="expenseMonth"></select></label>
+<label id="weekLabel">Budget de la semaine<select id="expenseWeek"></select></label>
 <label id="countLabel">Nombre de prélèvements<input id="count" type="number" min="2" max="600" inputmode="numeric"></label>
 <div id="debitFields">
 <label><span id="productText">Libellé (facultatif)</span><input id="product" maxlength="80"></label>
@@ -320,8 +318,7 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <h3 id="categoryTitle">Catégorie</h3>
 <label>Nom<input id="categoryName" maxlength="60"></label>
 <label>Catégorie parente<select id="parent"></select></label>
-<p class="mute"><small>Icône</small></p>
-<div id="icons" role="group" aria-label="Icône"></div>
+<label>Icône<select id="icon"></select></label>
 <div class="pair">
 <label>Budget par mois (€)<input id="budgetMonth" type="number" min="0" step="0.01" inputmode="decimal"></label>
 <label>Budget par semaine (€)<input id="budgetWeek" type="number" min="0" step="0.01" inputmode="decimal"></label>

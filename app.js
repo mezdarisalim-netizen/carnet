@@ -71,6 +71,7 @@ const DEFAULT_ICONS = {
   "Santé": "❤️", "Pharmacie": "💊", "Consultations": "🩺", "Loisirs": "🎉", "Sport": "🏋️", "Sorties": "🎬", "Abonnements": "📺",
   "Famille": "👨‍👩‍👧", "Enfants": "🧒", "Habillement": "👕", "Impôts": "🧾", "Divers": "📦"
 };
+const ICON_NAMES = ["Maison", "Clés, loyer", "Électricité", "Eau", "Internet, mobile", "Assurance", "Courses", "Restaurant", "Boulangerie", "Voiture", "Carburant", "Réparation", "Parking", "Transports", "Voyage", "Santé", "Pharmacie", "Médecin", "Loisirs", "Sport", "Cinéma", "Télévision", "Jeux", "Famille", "Enfant", "Vêtements", "Études", "Animaux", "Cadeaux", "Travail", "Factures", "Banque", "Carte bancaire", "Téléphone", "Mobilier", "Bricolage", "Jardin", "Colis", "Divers"];
 const iconOf = c => c?.icon ?? DEFAULT_ICONS[c?.name] ?? "🏷️";
 const isMonth = v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const isShort = v => typeof v === "string" && v.length <= 80;
@@ -111,7 +112,7 @@ const validators = {
     && isOptional(d.product, isShort) && isOptional(d.organism, isShort) && isOptional(d.payer, isShort),
   meta: () => true,
   income: d => isText(d.name) && isCount(d.amount, 1e11) && d.amount > 0 && isMonth(d.start) && typeof d.monthly === "boolean" && isOptional(d.end, isMonth),
-  expense: d => isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
+  expense: d => isOptional(d.week, isDate) && isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
 };
 const isDoc = d => !!d && typeof d.id === "string" && /^[\w-]{1,80}$/.test(d.id) && !!validators[d.kind]?.(d);
 const clean = d => JSON.parse(JSON.stringify(d));
@@ -399,6 +400,15 @@ const budgetMonthOf = date => {
 };
 const currentMonth = () => budgetMonthOf(todayIso());
 
+// Une semaine (lundi à dimanche) compte pour le mois de son dimanche : à cheval sur deux mois,
+// elle devient la première semaine du nouveau mois.
+const mondayOf = iso => {
+  const day = parseIso(iso);
+  return isoOf(new Date(+day - ((day.getUTCDay() + 6) % 7) * DAY));
+};
+const sundayOf = monday => isoOf(new Date(+parseIso(monday) + 6 * DAY));
+const weekOf = e => e.week ?? mondayOf(e.date);
+
 function range(kind, shift) {
   const today = parseIso(todayIso());
   if (kind === "week") {
@@ -443,15 +453,21 @@ const expensesWith = months => [...all("expense"), ...[...new Set(months)].flatM
 
 function expensesIn(view, shift) {
   const [from, to] = range(view, shift);
-  return expensesWith([from.slice(0, 7), to.slice(0, 7)]).filter(e => view === "month" ? monthOf(e) === from.slice(0, 7) : e.date >= from && e.date <= to);
+  return expensesWith([from.slice(0, 7), to.slice(0, 7)]).filter(e => view === "month" ? monthOf(e) === from.slice(0, 7) : weekOf(e) === from);
 }
 
-function fillMonths(selected) {
-  const base = $("expenseDate").value || todayIso();
-  const months = new Set(Array.from({ length: 25 }, (_, i) => addMonths(base.slice(0, 7) + "-01", i - 12).slice(0, 7)));
-  months.add(selected);
-  $("expenseMonth").replaceChildren(...[...months].sort().map(m => new Option(monthName(m), m)));
-  $("expenseMonth").value = selected;
+function weekLabel(monday) {
+  const sunday = sundayOf(monday);
+  const month = parseIso(sunday).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+  return `Semaine ${Math.ceil(Number(sunday.slice(8)) / 7)} de ${month} (${dayMonth(monday)} au ${dayMonth(sunday)})`;
+}
+
+function fillWeeks(selected) {
+  const base = mondayOf($("expenseDate").value || todayIso());
+  const weeks = new Set(Array.from({ length: 17 }, (_, i) => isoOf(new Date(+parseIso(base) + (i - 8) * 7 * DAY))));
+  weeks.add(selected);
+  $("expenseWeek").replaceChildren(...[...weeks].sort().map(w => new Option(weekLabel(w), w)));
+  $("expenseWeek").value = selected;
 }
 
 function budgetOf(c, view) {
@@ -551,14 +567,12 @@ function renderDonut(lines) {
 function weekColumn() {
   const [from, to] = range(period, offset);
   if (period === "week") {
-    const month = offset === 0 ? currentMonth() : from.slice(0, 7);
+    const month = offset === 0 ? currentMonth() : to.slice(0, 7);
     return { month, from, to };
   }
   if (offset !== 0) return null;
   const [start, end] = range("week", 0);
-  // Après le jour de bascule, la semaine en cours est affichée en entier.
-  if (from.slice(0, 7) !== todayIso().slice(0, 7)) return { month: from.slice(0, 7), from: start, to: end };
-  return { month: from.slice(0, 7), from: start < from ? from : start, to: end > to ? to : end };
+  return { month: from.slice(0, 7), from: start, to: end };
 }
 
 let detail = null;
@@ -582,7 +596,7 @@ function renderDetail() {
   const total = list => list.reduce((sum, e) => sum + e.amount, 0);
   $("detailTitle").textContent = `${iconOf(category)} ${category.name}`;
   const info = [monthName(detail.month), `${items.length} achat${items.length > 1 ? "s" : ""}`, euro(total(items))];
-  if (detail.week) info.push("dont semaine : " + euro(total(items.filter(e => e.date >= detail.week.from && e.date <= detail.week.to))));
+  if (detail.week) info.push("dont semaine : " + euro(total(items.filter(e => weekOf(e) === detail.week.from))));
   $("detailInfo").textContent = info.join(" · ");
   const rows = items.map(e => {
     const row = button("", () => e.fixedId ? editDebit(docs.get(e.fixedId)) : editExpense(e));
@@ -605,7 +619,7 @@ function renderRecap(tree) {
   const expenses = expensesWith([month, column?.from.slice(0, 7) ?? month, column?.to.slice(0, 7) ?? month]);
   const sum = (ids, test) => expenses.filter(e => ids.includes(e.categoryId) && test(e)).reduce((s, e) => s + e.amount, 0);
   const inMonth = e => monthOf(e) === month;
-  const inWeek = e => e.date >= column.from && e.date <= column.to;
+  const inWeek = e => weekOf(e) === column.from;
   const cols = column ? "cols" : "cols two";
   const short = iso => parseIso(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
   const box = $("recap");
@@ -860,7 +874,7 @@ function render() {
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
 function applyMode() {
   const value = mode(), debit = value !== "once", plan = value === "installments";
-  $("monthLabel").hidden = debit;
+  $("weekLabel").hidden = debit;
   $("debitFields").hidden = !debit;
   $("countLabel").hidden = !plan;
   $("amountText").textContent = debit ? "Montant de chaque prélèvement (€)" : "Montant (€)";
@@ -891,8 +905,8 @@ function editExpense(e) {
   if ([...$("expenseCategory").options].some(o => o.value === categoryId)) $("expenseCategory").value = categoryId;
   $("amount").value = e ? (e.amount / 100).toFixed(2) : "";
   $("expenseDate").value = e?.date ?? todayIso();
-  fillMonths(e ? monthOf(e) : currentMonth());
-  monthChosen = !!e && monthOf(e) !== budgetMonthOf(e.date);
+  fillWeeks(e ? weekOf(e) : mondayOf(todayIso()));
+  weekChosen = false;
   $("payer").value = e ? e.payer ?? "" : payer;
   $("note").value = e?.note ?? "";
   const debit = e?.debit;
@@ -908,18 +922,12 @@ function editExpense(e) {
   applyMode();
 }
 
-let chosenIcon = "🏷️";
-function pickIcon(icon) {
-  chosenIcon = icon;
-  $("icons").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.textContent === icon)));
-}
-
 function editCategory(c) {
   openForm("category", c?.id ?? null);
   const parents = categoryTree().filter(t => t.category.id !== c?.id).map(t => new Option(t.category.name, t.category.id));
   $("parent").replaceChildren(new Option("Aucune", ""), ...parents);
-  $("icons").replaceChildren(...ICONS.map(icon => button(icon, () => pickIcon(icon))));
-  pickIcon(c ? iconOf(c) : "🏷️");
+  $("icon").replaceChildren(...ICONS.map((icon, i) => new Option(`${icon}  ${ICON_NAMES[i]}`, icon)));
+  $("icon").value = c && ICONS.includes(iconOf(c)) ? iconOf(c) : "🏷️";
   if (!c) return;
   $("categoryName").value = c.name;
   $("parent").value = c.parentId ?? "";
@@ -971,9 +979,13 @@ $("expenseForm").addEventListener("submit", event => {
   if (!docs.has($("expenseCategory").value)) { fail("expense", "Choisissez une catégorie."); return; }
   savePrefs({ payer: $("payer").value.trim(), category: $("expenseCategory").value });
   if (mode() !== "once") { saveDebit(mode() === "installments"); return; }
+  // Une dépense existante garde son mois tant que sa date et sa semaine ne changent pas.
+  const saved = docs.get(editing.expense);
+  const date = $("expenseDate").value, week = $("expenseWeek").value;
+  const unchanged = saved?.kind === "expense" && saved.date === date && week === weekOf(saved);
   submit("expense", {
     kind: "expense", id: editing.expense ?? newId(), categoryId: $("expenseCategory").value,
-    amount: Math.round(Number($("amount").value) * 100), date: $("expenseDate").value, month: $("expenseMonth").value, payer: $("payer").value.trim(), note: $("note").value.trim()
+    amount: Math.round(Number($("amount").value) * 100), date, week, month: unchanged ? monthOf(saved) : sundayOf(week).slice(0, 7), payer: $("payer").value.trim(), note: $("note").value.trim()
   });
 });
 
@@ -984,7 +996,7 @@ $("categoryForm").addEventListener("submit", event => {
   if (parentId && all("category").some(c => c.parentId === id)) { fail("category", "Une catégorie avec sous-catégories ne peut pas devenir sous-catégorie."); return; }
   submit("category", {
     kind: "category", id, parentId: parentId || null, name: $("categoryName").value.trim(),
-    budget: 0, period: "month", icon: chosenIcon,
+    budget: 0, period: "month", icon: $("icon").value,
     budgetMonth: Math.round(Number($("budgetMonth").value) * 100), budgetWeek: Math.round(Number($("budgetWeek").value) * 100), threshold: Number($("threshold").value)
   });
 });
@@ -1020,10 +1032,11 @@ $("stopFixed").addEventListener("click", async () => {
 });
 document.querySelectorAll("[data-close]").forEach(node => node.addEventListener("click", () => closeForm(node.dataset.close)));
 $("type").addEventListener("change", toggleCar);
-let monthChosen = false;
-$("expenseMonth").addEventListener("change", () => { monthChosen = true; });
+let weekChosen = false;
+$("expenseWeek").addEventListener("change", () => { weekChosen = true; });
 $("expenseDate").addEventListener("change", () => {
-  if ($("expenseDate").value) fillMonths(monthChosen ? $("expenseMonth").value : budgetMonthOf($("expenseDate").value));
+  const date = $("expenseDate").value;
+  if (date) fillWeeks(weekChosen ? $("expenseWeek").value : mondayOf(date));
 });
 
 $("profileButton").addEventListener("click", () => { $("switchDay").value = switchDay() || ""; });
@@ -1165,7 +1178,7 @@ function renderFamilies(expenses, yearTotal, month) {
   const spentIn = (list, ids) => list.filter(e => ids.includes(e.categoryId)).reduce((s, e) => s + e.amount, 0);
   const monthList = expensesWith([month]).filter(e => monthOf(e) === month);
   const [from, to] = range("week", 0);
-  const weekList = month === currentMonth() ? expensesWith([from.slice(0, 7), to.slice(0, 7)]).filter(e => e.date >= from && e.date <= to) : null;
+  const weekList = month === currentMonth() ? expensesWith([from.slice(0, 7), to.slice(0, 7)]).filter(e => weekOf(e) === from) : null;
 
   // Budget saisi sur la catégorie, sinon somme de ceux des sous-catégories.
   const budgetFor = (category, children, view) => ownBudget(category, view) || children.reduce((s, c) => s + ownBudget(c, view), 0);

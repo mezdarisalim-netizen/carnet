@@ -288,6 +288,12 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 <div class="actions"><button type="button" data-close="equipment">Annuler</button><button class="primary" id="equipmentSubmit">Enregistrer</button></div>
 <div class="actions"><button type="button" class="bad" id="equipmentDelete">Supprimer</button></div>
 </form></dialog>
+<dialog id="detailBox">
+<h3 id="detailTitle"></h3>
+<p class="mute" id="detailInfo"></p>
+<div id="detailList"></div>
+<div class="actions"><button type="button" id="detailBudget">Budget et catégorie</button><button type="button" class="primary" id="detailClose">Fermer</button></div>
+</dialog>
 <dialog id="viewer"><img id="viewerImage" alt="Facture"><form method="dialog" class="actions"><button>Fermer</button></form></dialog>
 <script src="supabase.js"></script>
 <script src="config.js"></script>

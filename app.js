@@ -490,6 +490,44 @@ function weekColumn() {
   return { month: from.slice(0, 7), from: start < from ? from : start, to: end > to ? to : end };
 }
 
+let detail = null;
+
+function openDetail(id, month, week) {
+  detail = { id, month, week };
+  $("detailBox").showModal();
+  renderDetail();
+  $("detailBox").scrollTop = 0;
+}
+
+function renderDetail() {
+  const box = $("detailBox");
+  if (!box.open) return;
+  const category = docs.get(detail.id);
+  if (!category) { box.close(); return; }
+  const ids = [category.id, ...all("category").filter(c => c.parentId === category.id).map(c => c.id)];
+  const items = expensesWith([detail.month])
+    .filter(e => ids.includes(e.categoryId) && monthOf(e) === detail.month)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const total = list => list.reduce((sum, e) => sum + e.amount, 0);
+  $("detailTitle").textContent = `${iconOf(category)} ${category.name}`;
+  const info = [monthName(detail.month), `${items.length} achat${items.length > 1 ? "s" : ""}`, euro(total(items))];
+  if (detail.week) info.push("dont semaine : " + euro(total(items.filter(e => e.date >= detail.week.from && e.date <= detail.week.to))));
+  $("detailInfo").textContent = info.join(" · ");
+  const rows = items.map(e => {
+    const row = button("", () => e.fixedId ? editDebit(docs.get(e.fixedId)) : editExpense(e));
+    row.className = "tap";
+    const top = el("span", "", "between");
+    top.append(el("span", e.note || "Achat du " + frDate(e.date)), el("strong", euro(e.amount) + " ✎", "num"));
+    const info = [frDate(e.date), e.categoryId === category.id ? "" : docs.get(e.categoryId)?.name, e.payer, e.fixedId ? "prélèvement" : ""];
+    row.append(top, el("small", info.filter(Boolean).join(" · "), "mute"));
+    return row;
+  });
+  $("detailList").replaceChildren(...(rows.length ? rows : [el("p", "Aucun achat ce mois.", "mute")]));
+}
+
+$("detailClose").addEventListener("click", () => $("detailBox").close());
+$("detailBudget").addEventListener("click", () => editCategory(docs.get(detail.id)));
+
 function renderRecap(tree) {
   const column = weekColumn();
   const month = column?.month ?? range("month", offset)[0].slice(0, 7);
@@ -520,7 +558,7 @@ function renderRecap(tree) {
     const limit = budget;
     const line = { category, spent: ratioSpent, budget: limit };
     const p = percent(line);
-    const node = button("", () => editCategory(category));
+    const node = button("", () => openDetail(category.id, month, column));
     node.className = "tap";
     const values = el("span", "", cols);
     const name = el("span", "", "name");
@@ -705,6 +743,7 @@ function render() {
   const alerts = [];
   renderEquipment(alerts);
   renderExpenses();
+  renderDetail();
   budgetAlerts(alerts);
   const box = $("alerts");
   box.hidden = !alerts.length;

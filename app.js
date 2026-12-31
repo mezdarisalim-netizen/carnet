@@ -842,9 +842,12 @@ function budgetBlock(category, debits, childrenBudget, children = [], childDebit
   });
   toggle.className = "toggle";
   toggle.setAttribute("aria-expanded", String(!closed));
-  const total = month || childrenBudget || week;
+  // Montant prévu du mois : le budget, ou les prélèvements s'ils sont plus élevés.
+  const due = debitsFor(currentMonth());
+  const dueOf = c => due.filter(d => d.categoryId === c.id).reduce((s, d) => s + d.amount, 0);
+  const planned = Math.max(budgetOf(category, "month"), dueOf(category) + children.reduce((s, c) => s + Math.max(budgetOf(c, "month"), dueOf(c)), 0));
   const chevron = el("span", closed ? "▸" : "▾", "chev");
-  toggle.append(chevron, badge(category), el("span", category.name, "name2"), el("small", total ? euro(total) + (!month && !childrenBudget ? " / sem." : "") : "", "num mute"));
+  toggle.append(chevron, badge(category), el("span", category.name, "name2"), el("small", closed && planned ? euro(planned) : "", "num mute"));
   head.append(toggle, editButton(category));
   if (closed) return [head];
 

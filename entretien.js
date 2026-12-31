@@ -249,8 +249,10 @@ function serviceHistory(d) {
 let serviceYear = null;
 function renderServiceYear() {
   const year = serviceYear ?? Number(todayIso().slice(0, 4));
-  const list = services().filter(e => e.date.startsWith(String(year)));
-  $("serviceYearBox").hidden = !services().length;
+  // Seules les fiches existantes : les dépenses d'une fiche supprimée restent dans l'onglet Dépenses.
+  const linked = services().filter(e => docs.get(e.equipmentId)?.kind === "equipment");
+  const list = linked.filter(e => e.date.startsWith(String(year)));
+  $("serviceYearBox").hidden = !linked.length;
   $("serviceYearLabel").textContent = String(year);
   const table = el("table", "", "recap");
   const line = (cells, tag, cls) => {
@@ -262,7 +264,7 @@ function renderServiceYear() {
   const ids = [...new Set(list.map(e => e.equipmentId))];
   ids.map(id => ({ id, items: list.filter(e => e.equipmentId === id) }))
     .sort((a, b) => sumAmounts(b.items) - sumAmounts(a.items))
-    .forEach(g => line([docs.get(g.id)?.name ?? "Équipement supprimé", String(g.items.length), euro(sumAmounts(g.items))], "td"));
+    .forEach(g => line([docs.get(g.id).name, String(g.items.length), euro(sumAmounts(g.items))], "td"));
   line(["Total", String(list.length), euro(sumAmounts(list))], "td", "total");
   $("serviceRecap").replaceChildren(list.length ? table : el("p", "Aucune dépense d'entretien cette année.", "mute"));
 }

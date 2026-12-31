@@ -1488,10 +1488,12 @@ function renderCompare(month) {
     el("small", (partial ? `Mois en cours : les trois colonnes sont arrêtées au ${dayMonth(today)}. ` : "") + "L'écart indique ce que le mois choisi a coûté en plus (+) ou en moins (−).", "mute"));
 }
 
-// Les 3 mois à venir : budgets et prélèvements prévus, vacances, et fins de prélèvements.
+// Les 3 mois à venir : un mois par colonne, puis les prélèvements qui se terminent.
+const wholeEuro = cents => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+
 function renderOutlook() {
   const current = currentMonth();
-  const nodes = [1, 2, 3].flatMap(n => {
+  const columns = [1, 2, 3].map(n => {
     const month = shiftMonth(current, n), income = incomeFor(month);
     const list = expensesWith([month]).filter(e => monthOf(e) === month);
     const debits = sumAmounts(list.filter(e => e.fixedId));
@@ -1499,17 +1501,39 @@ function renderOutlook() {
     // Ce qui est déjà dépensé pour un séjour est compté dans son mois, on n'ajoute que le reste.
     const holidays = all("trip").filter(t => t.start.slice(0, 7) === month)
       .reduce((s, t) => s + Math.max(0, tripSum(t.lines, tripDays(t.start, t.end)) - sumAmounts(tripExpenses(t.id))), 0);
-    const rest = income - planned - holidays;
-    const head = amountLine(monthName(month), rest, rest >= 0 ? "ok" : "bad", hideSaving() || hideIncome());
-    if (!income) head.lastChild.textContent = "—";
-    const parts = [`Prévu : ${euro(planned)} dont ${euro(debits)} de prélèvements`, holidays ? `vacances : ${euro(holidays)}` : ""];
-    return [head, el("p", parts.filter(Boolean).join(" · "), "mute")];
+    return { month, income, debits, other: planned - debits, holidays, rest: income - planned - holidays };
   });
+  const short = month => {
+    const text = parseIso(month + "-01").toLocaleDateString("fr-FR", { month: "short", year: "2-digit", timeZone: "UTC" });
+    return text[0].toUpperCase() + text.slice(1);
+  };
+  const line = (label, value, className) => {
+    const node = el("div", "", "cmp" + (className ? " " + className : ""));
+    node.append(el("span", label), ...columns.map(value));
+    return node;
+  };
+  const amount = cents => el("span", wholeEuro(cents), "num");
+  const head = line("", c => el("span", short(c.month)), "head mute");
+  const rows = [
+    line("Ressources", c => !c.income ? el("span", "—") : hideIncome() ? el("span", "••••") : amount(c.income)),
+    line("Prélèvements", c => amount(c.debits)),
+    line("Autres budgets", c => amount(c.other)),
+    ...(columns.some(c => c.holidays) ? [line("Vacances", c => amount(c.holidays))] : []),
+    line("Reste", c => !c.income ? el("strong", "—") : hideSaving() || hideIncome() ? el("strong", "••••")
+      : el("strong", wholeEuro(c.rest), "num " + (c.rest < 0 ? "bad" : "ok")), "rest")
+  ];
   const ends = all("fixed").filter(f => lastMonth(f) && lastMonth(f) >= f.start && lastMonth(f) >= current && lastMonth(f) <= shiftMonth(current, 2))
     .sort((a, b) => lastMonth(a).localeCompare(lastMonth(b)))
-    .map(f => el("p", `🎉 ${debitName(f)} se termine en ${monthName(lastMonth(f))} : ${euro(f.amount)} par mois de moins dès ${monthName(shiftMonth(lastMonth(f), 1))}.`, "ok"));
-  $("outlook").replaceChildren(...nodes, ...ends,
-    el("small", "Le montant à droite est ce qui resterait : ressources moins les budgets (ou les prélèvements s'ils sont plus élevés) et les vacances du mois.", "mute"));
+    .map(f => {
+      const node = el("div", "", "between ending");
+      const name = el("span", debitName(f));
+      name.append(el("small", "Dernier en " + monthName(lastMonth(f)), "mute"));
+      node.append(name, el("strong", `+ ${euro(f.amount)} / mois`, "num ok"));
+      return node;
+    });
+  $("outlook").replaceChildren(head, ...rows,
+    ...(ends.length ? [el("h3", "Prélèvements qui se terminent"), ...ends] : []),
+    el("small", "Reste : ressources moins prélèvements, budgets et vacances du mois.", "mute"));
 }
 
 // Vacances : le budget global est la somme des postes, ceux « par jour » multipliés par la durée.

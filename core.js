@@ -106,7 +106,9 @@ const validators = {
   equipment: d => isText(d.name) && isDate(d.date) && (d.type === "voiture" || isCount(d.months, 240))
     && isOptional(d.km, v => isCount(v, 2000000))
     && isOptional(d.kmService, v => isCount(v, 2500000)) && isOptional(d.serviceDate, isDate)
-    && (d.type !== "voiture" || d.km !== undefined),
+    && (d.type !== "voiture" || d.km !== undefined)
+    && [["plate", 12], ["engine", 80], ["vin", 20], ["group", 40], ["maker", 60], ["ref", 60], ["serial", 60]].every(([key, max]) => isOptional(d[key], v => typeof v === "string" && v.length <= max))
+    && isOptional(d.firstReg, isDate),
   category: d => isText(d.name) && isCount(d.budget, 1e11) && isCount(d.threshold, 200) && ["week", "month"].includes(d.period)
     && isOptional(d.budgetMonth, v => isCount(v, 1e11)) && isOptional(d.budgetWeek, v => isCount(v, 1e11)) && isOptional(d.icon, v => ICONS.includes(v)),
   fixed: d => isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isMonth(d.start) && isCount(d.day, 31) && d.day > 0

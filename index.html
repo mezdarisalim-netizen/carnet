@@ -109,7 +109,7 @@ dialog h3{font-size:1.3125rem;margin-bottom:14px}
 .chip{background:var(--card);box-shadow:var(--shadow)}
 @media (max-width:420px){.cols{grid-template-columns:minmax(0,1fr) 4.375rem 4.625rem 2.75rem;font-size:0.8125rem}.cols.two{grid-template-columns:minmax(0,1fr) 5.625rem 3.25rem}.cols .ico{display:none}}
 @media (max-width:600px){dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:24px 24px 0 0;max-height:92vh}}
-@media (min-width:900px){main{max-width:1080px}#money:not([hidden]){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start}#summary,#equipmentList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}nav{justify-content:center}nav button{flex:0 1 200px}}
+@media (min-width:900px){main{max-width:1080px}#money:not([hidden]){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start}#summary,#equipmentList .fiches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}nav{justify-content:center}nav button{flex:0 1 200px}}
 .types input:disabled+span{opacity:.4}
 .lockbar{display:flex;justify-content:flex-end;margin-top:8px}
 .lockbar button{min-height:36px;font-size:0.8125rem}
@@ -127,6 +127,7 @@ body.locked>main,body.locked>nav,body.locked>#add{visibility:hidden}
 .catfold>summary .grow,.subfold>summary .grow{flex:1}
 .catfold>summary::after,.subfold>summary::after{content:"▸";width:12px;text-align:right}
 .catfold[open]>summary::after,.subfold[open]>summary::after{content:"▾"}
+.sheet{margin:8px 0}.sheet>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px}.sheet>summary .grow{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:8px 0}.facts dt{opacity:.7}.facts dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #fixedList .catfold .tap,#expenseList .catfold .tap{padding-left:26px}
 .lockbar{gap:8px}
 #login{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--bg)}
@@ -478,8 +479,24 @@ nav button[aria-pressed="true"] svg{stroke-width:2.3}
 </form></dialog>
 <dialog id="equipmentBox"><form id="equipmentForm" novalidate>
 <h3 id="equipmentTitle">Équipement</h3>
-<label>Type<select id="type"><option value="appareil">Électroménager / appareil</option><option value="voiture">Voiture</option><option value="contrat">Assurance / forfait (résiliation)</option></select></label>
-<label>Nom<input id="name" maxlength="80"></label>
+<label>Catégorie<select id="type"><option value="voiture">Voitures</option><option value="appareil">Électroménager / appareils</option><option value="contrat">Contrats et résiliation</option></select></label>
+<label id="groupLabel">Sous-catégorie<select id="group"></select></label>
+<div id="plateFields">
+<label>Immatriculation<input id="plate" maxlength="12" placeholder="AB-123-CD" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+<div class="actions"><button type="button" id="plateSearch">Rechercher le véhicule</button></div>
+<p class="mute" id="plateStatus" role="status"></p>
+</div>
+<label><span id="nameText">Nom</span><input id="name" maxlength="80"></label>
+<div id="vehicleFields">
+<label>Date de 1re mise en circulation<input id="firstReg" type="date"></label>
+<label>Type de moteur<input id="engine" maxlength="80" placeholder="Ex. : essence 1.2, 69 ch"></label>
+<label>Numéro VIN (facultatif)<input id="vin" maxlength="20" autocapitalize="characters" autocomplete="off"></label>
+</div>
+<div id="itemFields">
+<label><span id="makerText">Marque</span><input id="maker" maxlength="60"></label>
+<label><span id="refText">Modèle</span><input id="ref" maxlength="60"></label>
+<label id="serialLabel">Numéro de série (facultatif)<input id="serial" maxlength="60" autocomplete="off"></label>
+</div>
 <label><span id="dateLabel">Date d'achat</span><input id="date" type="date"></label>
 <label id="monthsLabel"><span id="monthsText">Durée de garantie (mois)</span><input id="months" type="number" min="0" max="240" value="24"></label>
 <div id="carFields" hidden>

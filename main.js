@@ -43,7 +43,7 @@ for (const [id, key] of Object.entries(PRIVACY)) {
 syncPrivacy();
 
 let tab = prefs.tab;
-const ADD = { home: ["+ Dépense", () => editExpense()], money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()], trips: ["+ Vacances", () => editTrip()] };
+const ADD = { home: ["+ Dépense", () => editExpense()], money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Fiche", () => editEquipment()], report: ["+ Ressource", () => editIncome()], trips: ["+ Vacances", () => editTrip()] };
 $("add").addEventListener("click", () => ADD[tab][1]());
 
 function showTab(name) {

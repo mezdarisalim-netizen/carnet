@@ -1,28 +1,61 @@
 "use strict";
 // Onglet Entretien.
-const toggleCar = () => {
-  const car = $("type").value === "voiture";
-  $("carFields").hidden = !car;
-  $("monthsLabel").hidden = car;
-  const contract = $("type").value === "contrat";
-  $("dateLabel").textContent = contract ? "Date d'échéance du contrat" : "Date d'achat";
-  $("monthsText").textContent = contract ? "Préavis (mois)" : "Durée de garantie (mois)";
+const CATEGORIES = { voiture: ["🚗", "Voitures", "Voiture"], appareil: ["🔌", "Électroménager", "Appareil"], contrat: ["📄", "Contrats et résiliation", "Contrat"] };
+const GROUPS = {
+  appareil: ["Cuisine", "Lavage", "Multimédia", "Objets connectés", "Chauffage et eau", "Bricolage", "Autre"],
+  contrat: ["Assurance", "Internet et mobile", "Énergie", "Abonnement", "Autre"]
 };
+const groupOf = d => d.group ?? (d.type === "contrat" && /assur/i.test(d.name) ? "Assurance" : "Autre");
+
+// Affiche les champs propres à la catégorie choisie.
+function toggleType() {
+  const type = $("type").value, car = type === "voiture", contract = type === "contrat";
+  $("plateFields").hidden = $("vehicleFields").hidden = $("carFields").hidden = !car;
+  $("itemFields").hidden = $("groupLabel").hidden = $("monthsLabel").hidden = car;
+  $("serialLabel").hidden = contract;
+  $("nameText").textContent = car ? "Nom de la voiture" : "Nom";
+  $("makerText").textContent = contract ? "Fournisseur (facultatif)" : "Marque (facultatif)";
+  $("refText").textContent = contract ? "Numéro de contrat (facultatif)" : "Modèle (facultatif)";
+  $("dateLabel").textContent = contract ? "Date d'échéance du contrat" : car ? "Date d'achat (vide = 1re mise en circulation)" : "Date d'achat";
+  $("monthsText").textContent = contract ? "Préavis (mois)" : "Durée de garantie (mois)";
+  const groups = GROUPS[type] ?? [];
+  const current = $("group").value;
+  $("group").replaceChildren(...groups.map(g => new Option(g, g)));
+  $("group").value = groups.includes(current) ? current : "Autre";
+}
+
+$("plateSearch").addEventListener("click", async () => {
+  const status = $("plateStatus");
+  if (!window.carnetPlate) { status.textContent = "Recherche disponible uniquement avec la base partagée."; return; }
+  $("plateSearch").disabled = true;
+  status.textContent = "Recherche…";
+  try {
+    const vehicle = await window.carnetPlate($("plate").value);
+    for (const key of ["name", "firstReg", "engine", "vin"]) if (vehicle[key]) $(key).value = vehicle[key];
+    status.textContent = "Informations remplies : vérifiez avec la carte grise.";
+  } catch (error) {
+    status.textContent = error.message + " Saisie manuelle possible.";
+  }
+  $("plateSearch").disabled = false;
+});
+
 $("equipmentForm").addEventListener("submit", async event => {
   event.preventDefault();
   const old = docs.get(editing.equipment);
   const doc = {
     kind: "equipment", id: editing.equipment ?? newId(), type: $("type").value,
-    name: $("name").value.trim(), date: $("date").value, months: $("type").value === "voiture" ? undefined : optionalNumber("months"),
+    name: $("name").value.trim(), date: $("date").value || ($("type").value === "voiture" ? $("firstReg").value : ""), months: $("type").value === "voiture" ? undefined : optionalNumber("months"),
     invoice: old?.invoice
   };
   if (doc.type === "voiture") {
+    Object.assign(doc, textFields(["engine", "vin"]), { plate: $("plate").value.trim().toUpperCase() || undefined, firstReg: $("firstReg").value || undefined });
     doc.km = optionalNumber("km");
     const inKm = optionalNumber("inKm");
     const inYears = optionalNumber("inYears");
     doc.kmService = inKm === undefined ? old?.kmService : doc.km + inKm;
     doc.serviceDate = inYears === undefined ? old?.serviceDate : addMonths(todayIso(), Math.round(inYears * 12));
   }
+  else Object.assign(doc, textFields(doc.type === "contrat" ? ["maker", "ref"] : ["maker", "ref", "serial"]), { group: $("group").value });
   if (!isDoc(doc)) { fail("equipment", "Indiquez un nom, une date, la garantie (appareil) ou le kilométrage (voiture)."); return; }
   const file = $("invoice").files[0];
   let uploaded = null;
@@ -42,16 +75,24 @@ $("equipmentForm").addEventListener("submit", async event => {
   await submit("equipment", doc, () => uploaded ? removeAsset(old?.invoice) : undefined);
 });
 
-function editEquipment(d) {
+const textFields = keys => Object.fromEntries(keys.map(key => [key, $(key).value.trim() || undefined]));
+
+function editEquipment(d, type = "appareil") {
   openForm("equipment", d?.id ?? null);
+  $("equipmentTitle").textContent = `${d ? "Fiche" : "Nouvelle fiche"} : ${CATEGORIES[d?.type ?? type][2].toLowerCase()}`;
+  $("type").value = d?.type ?? type;
+  $("plateStatus").textContent = "";
+  $("plateSearch").disabled = false;
   $("inKm").placeholder = d?.kmService !== undefined ? "Vide = garder " + km(d.kmService) : "";
   $("inYears").placeholder = d?.serviceDate ? "Vide = garder " + frDate(d.serviceDate) : "";
   if (d) {
-    $("type").value = d.type ?? "appareil";
-    for (const f of ["name", "date", "km"]) $(f).value = d[f] ?? "";
+    for (const f of ["name", "date", "km", "plate", "firstReg", "engine", "vin", "maker", "ref", "serial"]) $(f).value = d[f] ?? "";
     $("months").value = d.months ?? 24;
+  } else {
+    $("months").value = type === "contrat" ? 2 : 24;
   }
-  toggleCar();
+  toggleType();
+  if (d && d.type !== "voiture") $("group").value = groupOf(d);
 }
 
 function calendarLink(label, title, iso) {
@@ -88,7 +129,6 @@ function equipmentState(d) {
   const car = d.type === "voiture";
   const end = car ? d.serviceDate ?? "9999-12-31" : addMonths(d.date, d.months);
   const lines = [], alerts = [], links = [];
-  lines.push([`Acheté le ${frDate(d.date)}`, "mute"]);
   if (!car) {
     const days = daysUntil(end);
     const expired = days < 0;
@@ -97,7 +137,6 @@ function equipmentState(d) {
     if (days > 30) links.push(calendarLink("Rappel garantie", "Fin de garantie dans 30 jours : " + d.name, end));
   }
   if (car) {
-    lines.push(["Compteur : " + km(d.km), "mute"]);
     if (d.kmService !== undefined) {
       const left = d.kmService - d.km;
       lines.push([left > 0 ? "Entretien dans " + km(left) : "Entretien kilométrique dépassé de " + km(-left), left <= 0 ? "bad" : left <= 1500 ? "warn" : "ok"]);
@@ -113,39 +152,66 @@ function equipmentState(d) {
   return { end, lines, alerts, links };
 }
 
+// Fiche d'identité : chaque catégorie montre ses propres informations.
+function identity(d) {
+  const facts = d.type === "voiture" ? [
+    ["Immatriculation", d.plate], ["1re mise en circulation", d.firstReg && frDate(d.firstReg)], ["Moteur", d.engine], ["VIN", d.vin],
+    ["Compteur", km(d.km)], ["Achetée le", frDate(d.date)]
+  ] : d.type === "contrat" ? [
+    ["Fournisseur", d.maker], ["N° de contrat", d.ref]
+  ] : [
+    ["Marque", d.maker], ["Modèle", d.ref], ["N° de série", d.serial], ["Acheté le", frDate(d.date)]
+  ];
+  const list = el("dl", "", "facts");
+  for (const [label, value] of facts) if (value) list.append(el("dt", label), el("dd", value));
+  return list;
+}
+
+function fiche(d, state) {
+  const actions = row(button("Modifier", () => editEquipment(d)));
+  if (d.type !== "contrat") actions.prepend(button(d.type === "voiture" ? "+ Entretien" : "+ Réparation", () => editService(d)));
+  if (d.invoice && /^[\w-]+$/.test(d.invoice.id)) actions.prepend(invoiceAction(d.invoice));
+  const title = [el("span", d.plate ? `${d.name} · ${d.plate}` : d.name, "grow")];
+  if (state.alerts.length) {
+    const mark = el("span", "⚠️", "warn");
+    mark.setAttribute("aria-label", "À traiter");
+    title.push(mark);
+  }
+  const content = [identity(d), ...state.lines.map(([text, cls]) => el("p", text, cls))];
+  if (state.links.length) content.push(row(...state.links));
+  content.push(actions);
+  const history = serviceHistory(d);
+  if (history) content.push(history);
+  // Une fiche qui demande une action est dépliée d'office.
+  return fold("fiche-" + d.id, state.alerts.length > 0, "card sheet", title, content);
+}
+
+const fiches = entries => {
+  const node = el("div", "", "fiches");
+  node.append(...entries.map(({ d, state }) => fiche(d, state)));
+  return node;
+};
+
 function renderEquipment(alerts) {
   renderServiceYear();
-  const list = $("equipmentList");
-  list.replaceChildren();
   const items = all("equipment").map(d => ({ d, state: equipmentState(d) })).sort((a, b) => a.state.end.localeCompare(b.state.end));
-  if (!items.length) list.append(el("p", "Aucun équipement enregistré.", "mute"));
-  for (const { d, state } of items) {
-    state.alerts.forEach(text => alerts.push(`${d.name} : ${text}`));
-    const card = el("article", "", "card");
-    card.append(el("h2", d.name), ...state.lines.map(([text, cls]) => el("p", text, cls)));
-    if (state.links.length) card.append(row(...state.links));
-    const actions = row(button("Modifier", () => editEquipment(d)));
-    if (d.type !== "contrat") actions.prepend(button(d.type === "voiture" ? "+ Entretien" : "+ Réparation", () => editService(d)));
-    if (d.invoice && /^[\w-]+$/.test(d.invoice.id)) {
-      const url = window.blobUrl(d.invoice.id);
-      if (String(d.invoice.type).startsWith("image/")) {
-        actions.prepend(button("Voir la facture", () => { $("viewerImage").src = url; $("viewer").showModal(); }));
-      } else {
-        const link = el("a", "Ouvrir la facture");
-        link.href = url; link.target = "_blank"; link.rel = "noopener";
-        actions.prepend(link);
-      }
-    }
-    card.append(actions);
-    const history = serviceHistory(d);
-    if (history) card.append(history);
-    list.append(card);
-  }
+  items.forEach(({ d, state }) => state.alerts.forEach(text => alerts.push(`${d.name} : ${text}`)));
+  $("equipmentList").replaceChildren(...Object.entries(CATEGORIES).map(([type, [icon, label, single]]) => {
+    const own = items.filter(x => (CATEGORIES[x.d.type] ? x.d.type : "appareil") === type);
+    const content = type === "voiture" ? [fiches(own)] : GROUPS[type]
+      .map(group => ({ group, entries: own.filter(x => (GROUPS[type].includes(groupOf(x.d)) ? groupOf(x.d) : "Autre") === group) }))
+      .filter(g => g.entries.length)
+      .map(g => fold(`care-${type}-${g.group}`, true, "subfold", [el("span", g.group, "grow"), el("strong", String(g.entries.length), "num")], [fiches(g.entries)]));
+    const add = row(button("+ " + single, () => editEquipment(null, type)));
+    return fold("care-" + type, true, "catfold", [el("span", icon), el("span", label, "grow"), el("strong", String(own.length), "num")], [...content, add]);
+  }));
 }
 
 $("type").addEventListener("change", () => {
-  toggleCar();
-  if (!editing.equipment) $("months").value = $("type").value === "contrat" ? 2 : 24;
+  toggleType();
+  const type = $("type").value;
+  $("equipmentTitle").textContent = `${editing.equipment ? "Fiche" : "Nouvelle fiche"} : ${CATEGORIES[type][2].toLowerCase()}`;
+  if (!editing.equipment) $("months").value = type === "contrat" ? 2 : 24;
 });
 
 // Interventions : chacune est une dépense (catégorie et semaine) rattachée à un équipement.

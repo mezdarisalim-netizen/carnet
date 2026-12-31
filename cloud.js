@@ -355,6 +355,12 @@
     showSync(refusedCount);
   };
   const refresh = () => serial(sync);
+  window.carnetPlate = async plate => {
+    const { data, error } = await client.functions.invoke("plaque", { body: { plate } });
+    if (!error && data?.vehicle) return data.vehicle;
+    const detail = await error?.context?.json?.().catch(() => null);
+    throw new Error(detail?.error ?? "Recherche indisponible.");
+  };
   window.carnetRefresh = () => refresh().then(() => navigator.onLine && !offline);
 
   // Toute écriture passe par la file : appliquée tout de suite à l'écran, envoyée dès que possible.

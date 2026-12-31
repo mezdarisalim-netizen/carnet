@@ -79,7 +79,7 @@ function cancellation(d) {
 
 function contractState(d) {
   const { end, limit } = cancellation(d), days = daysUntil(limit);
-  const lines = [[`Échéance le ${frDate(end)} (préavis ${d.months} mois)`, "mute"], [`Résiliez avant le ${frDate(limit)} : ${days} jours restants`, days <= 30 ? "warn" : "ok"]];
+  const lines = [[`Échéance le ${frDate(end)} (préavis ${d.months} mois)`, "mute"], [`Résiliez avant le ${frDate(limit)} : ${days ? "reste " + durationText(todayIso(), limit) : "c'est aujourd'hui"}`, days <= 30 ? "warn" : "ok"]];
   return { end: limit, lines, alerts: days <= 30 ? [`à résilier avant le ${frDate(limit)}`] : [], links: days > 30 ? [calendarLink("Rappel résiliation", "Résiliation possible dans 30 jours : " + d.name, limit)] : [] };
 }
 
@@ -92,7 +92,7 @@ function equipmentState(d) {
   if (!car) {
     const days = daysUntil(end);
     const expired = days < 0;
-    lines.push([expired ? `Garantie expirée (échéance ${frDate(end)})` : `Garantie jusqu'au ${frDate(end)} : ${days} jours restants`, expired ? "bad" : days <= 30 ? "warn" : "ok"]);
+    lines.push([expired ? `Garantie expirée (échéance ${frDate(end)})` : `Garantie jusqu'au ${frDate(end)} : ${days ? "reste " + durationText(todayIso(), end) : "c'est aujourd'hui"}`, expired ? "bad" : days <= 30 ? "warn" : "ok"]);
     if (expired) alerts.push("garantie expirée"); else if (days <= 30) alerts.push(`garantie : ${days} jours restants`);
     if (days > 30) links.push(calendarLink("Rappel garantie", "Fin de garantie dans 30 jours : " + d.name, end));
   }

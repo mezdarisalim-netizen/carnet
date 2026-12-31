@@ -167,7 +167,7 @@ dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:co
 nav button{min-width:0;padding-left:4px;padding-right:4px}
 .monthnav{margin-top:8px}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tag{font-size:12px;padding:2px 10px;border-radius:10px;background:var(--line);color:var(--mute)}.tap.debit{padding-left:44px}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px;color:var(--fg)}.check input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--accent)}.totalbar{margin-bottom:8px}.switch.unit{flex:none;margin:0}.switch.unit button{min-width:48px;min-height:36px;padding:4px 10px}
-#saveSwitchDay::before{content:"💾";margin-right:8px}#incomes::before{content:"💶";margin-right:8px}#people::before{content:"👥";margin-right:8px}#notify::before{content:"🔔";margin-right:8px}#invite::before{content:"✉️";margin-right:8px}#lockButton::before{content:"🔒";margin-right:8px}#changePassword::before{content:"🔑";margin-right:8px}#logout::before{content:"🚪";margin-right:8px}#profileClose::before{content:"✖️";margin-right:8px}
+#backup::before{content:"📥";margin-right:8px}#restore::before{content:"♻️";margin-right:8px}#saveSwitchDay::before{content:"💾";margin-right:8px}#incomes::before{content:"💶";margin-right:8px}#people::before{content:"👥";margin-right:8px}#notify::before{content:"🔔";margin-right:8px}#invite::before{content:"✉️";margin-right:8px}#lockButton::before{content:"🔒";margin-right:8px}#changePassword::before{content:"🔑";margin-right:8px}#logout::before{content:"🚪";margin-right:8px}#profileClose::before{content:"✖️";margin-right:8px}
 .menu button{text-align:left;padding-left:14px}.menu .check{padding-left:14px}
 nav button{font-size:13px}
 #sync{background:var(--line);border-radius:12px;padding:8px 12px;margin-top:10px;font-size:14px}
@@ -237,6 +237,9 @@ nav button{font-size:13px}
 <button type="button" id="incomes">Ressources du foyer</button>
 <label class="check"><input type="checkbox" id="hideIncome">🙈 Masquer les ressources</label>
 <label class="check"><input type="checkbox" id="hideSaving">🙈 Masquer le mis de côté</label>
+<button type="button" id="backup">Télécharger une sauvegarde</button>
+<button type="button" id="restore">Restaurer une sauvegarde</button>
+<input type="file" id="restoreFile" accept=".json,application/json" hidden>
 <button type="button" id="people" hidden>Membres du foyer</button>
 <button type="button" id="notify" hidden>Activer les notifications</button>
 <button type="button" id="invite" hidden>Inviter un membre</button>
@@ -289,6 +292,8 @@ nav button{font-size:13px}
 <h2>Bilan de l'année</h2>
 <div class="between"><button type="button" id="previousYear" aria-label="Année précédente">&lt;</button><strong id="yearLabel"></strong><button type="button" id="nextYear" aria-label="Année suivante">&gt;</button></div>
 <div class="between monthnav"><button type="button" id="previousMonth" aria-label="Mois précédent">&lt;</button><strong id="reportMonthLabel"></strong><button type="button" id="nextMonth" aria-label="Mois suivant">&gt;</button></div>
+<h2>Prévision sur 3 mois</h2>
+<section class="card" id="outlook"></section>
 <h2>Comparaison</h2>
 <section class="card" id="compare"></section>
 <h2>Mis de côté à ce jour</h2>
@@ -324,6 +329,7 @@ nav button{font-size:13px}
 <label><span id="productText">Libellé (facultatif)</span><input id="product" maxlength="80"></label>
 <label><span id="organismText">Organisme (facultatif)</span><input id="organism" maxlength="80"></label>
 </div>
+<label id="tripLabel">Vacances (facultatif)<select id="expenseTrip"></select></label>
 <label>Payé par (facultatif)<input id="payer" maxlength="30" autocomplete="given-name"></label>
 <label>Note (facultatif)<input id="note" maxlength="120"></label>
 <p class="bad" id="expenseError" role="alert"></p>

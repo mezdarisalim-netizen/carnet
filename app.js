@@ -117,7 +117,7 @@ const validators = {
   trip: d => isText(d.name) && isDate(d.start) && isDate(d.end) && d.end >= d.start && Array.isArray(d.lines) && d.lines.length <= 30
     && d.lines.every(l => !!l && isText(l.label) && isCount(l.amount, 1e11) && typeof l.daily === "boolean"),
   income: d => isText(d.name) && isCount(d.amount, 1e11) && d.amount > 0 && isMonth(d.start) && typeof d.monthly === "boolean" && isOptional(d.end, isMonth),
-  expense: d => isOptional(d.week, isDate) && isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
+  expense: d => isOptional(d.tripId, isText) && isOptional(d.week, isDate) && isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
 };
 const isDoc = d => !!d && typeof d.id === "string" && /^[\w-]{1,80}$/.test(d.id) && !!validators[d.kind]?.(d);
 const clean = d => JSON.parse(JSON.stringify(d));
@@ -897,6 +897,7 @@ const mode = () => document.querySelector('input[name="mode"]:checked').value;
 function applyMode() {
   const value = mode(), debit = value !== "once", plan = value === "installments";
   $("weekLabel").hidden = debit;
+  $("tripLabel").hidden = debit || !all("trip").length;
   $("debitFields").hidden = !debit;
   $("countLabel").hidden = !plan;
   $("amountText").textContent = debit ? "Montant de chaque prélèvement (€)" : "Montant (€)";
@@ -931,6 +932,11 @@ function editExpense(e) {
   weekChosen = false;
   $("payer").value = e ? e.payer ?? "" : payer;
   $("note").value = e?.note ?? "";
+  // Une nouvelle dépense saisie pendant un séjour lui est rattachée par défaut.
+  const today = todayIso(), trips = all("trip").sort((a, b) => b.start.localeCompare(a.start));
+  $("expenseTrip").replaceChildren(new Option("Aucune", ""), ...trips.map(t => new Option(t.name, t.id)));
+  const tripId = e ? e.tripId : trips.find(t => t.start <= today && today <= t.end)?.id;
+  $("expenseTrip").value = trips.some(t => t.id === tripId) ? tripId : "";
   const debit = e?.debit;
   if (debit) $("expenseDate").value = addMonths(debit.start + "-" + String(debit.day).padStart(2, "0"), 0);
   const value = debit ? debit.count ? "installments" : "fixed" : "once";
@@ -1007,7 +1013,7 @@ $("expenseForm").addEventListener("submit", event => {
   const unchanged = saved?.kind === "expense" && saved.date === date && week === weekOf(saved);
   submit("expense", {
     kind: "expense", id: editing.expense ?? newId(), categoryId: $("expenseCategory").value,
-    amount: Math.round(Number($("amount").value) * 100), date, week, month: unchanged ? monthOf(saved) : sundayOf(week).slice(0, 7), payer: $("payer").value.trim(), note: $("note").value.trim()
+    amount: Math.round(Number($("amount").value) * 100), date, week, month: unchanged ? monthOf(saved) : sundayOf(week).slice(0, 7), payer: $("payer").value.trim(), note: $("note").value.trim(), tripId: $("expenseTrip").value || undefined
   });
 });
 
@@ -1117,6 +1123,7 @@ function renderReport() {
   const monthExpenses = expensesWith([month]).filter(e => monthOf(e) === month);
   const income = incomeFor(month);
   renderCompare(month);
+  renderOutlook();
   renderActual(income, total(monthExpenses), months.map(m => ({ month: m, income: incomeFor(m), spent: total(expenses.filter(e => monthOf(e) === m)) })).filter(r => r.income));
   renderForecast(income, monthExpenses);
   renderFamilies(expenses, total(expenses), month);
@@ -1365,10 +1372,35 @@ function renderCompare(month) {
     el("small", (partial ? `Mois en cours : les trois colonnes sont arrêtées au ${dayMonth(today)}. ` : "") + "L'écart indique ce que le mois choisi a coûté en plus (+) ou en moins (−).", "mute"));
 }
 
+// Les 3 mois à venir : budgets et prélèvements prévus, vacances, et fins de prélèvements.
+function renderOutlook() {
+  const current = currentMonth();
+  const nodes = [1, 2, 3].flatMap(n => {
+    const month = shiftMonth(current, n), income = incomeFor(month);
+    const list = expensesWith([month]).filter(e => monthOf(e) === month);
+    const debits = sumAmounts(list.filter(e => e.fixedId));
+    const planned = forecast(list).reduce((s, r) => s + r.planned, 0);
+    // Ce qui est déjà dépensé pour un séjour est compté dans son mois, on n'ajoute que le reste.
+    const holidays = all("trip").filter(t => t.start.slice(0, 7) === month)
+      .reduce((s, t) => s + Math.max(0, tripSum(t.lines, tripDays(t.start, t.end)) - sumAmounts(tripExpenses(t.id))), 0);
+    const rest = income - planned - holidays;
+    const head = amountLine(monthName(month), rest, rest >= 0 ? "ok" : "bad", hideSaving() || hideIncome());
+    if (!income) head.lastChild.textContent = "—";
+    const parts = [`Prévu : ${euro(planned)} dont ${euro(debits)} de prélèvements`, holidays ? `vacances : ${euro(holidays)}` : ""];
+    return [head, el("p", parts.filter(Boolean).join(" · "), "mute")];
+  });
+  const ends = all("fixed").filter(f => lastMonth(f) && lastMonth(f) >= f.start && lastMonth(f) >= current && lastMonth(f) <= shiftMonth(current, 2))
+    .sort((a, b) => lastMonth(a).localeCompare(lastMonth(b)))
+    .map(f => el("p", `🎉 ${debitName(f)} se termine en ${monthName(lastMonth(f))} : ${euro(f.amount)} par mois de moins dès ${monthName(shiftMonth(lastMonth(f), 1))}.`, "ok"));
+  $("outlook").replaceChildren(...nodes, ...ends,
+    el("small", "Le montant à droite est ce qui resterait : ressources moins les budgets (ou les prélèvements s'ils sont plus élevés) et les vacances du mois.", "mute"));
+}
+
 // Vacances : le budget global est la somme des postes, ceux « par jour » multipliés par la durée.
 const tripDays = (start, end) => Math.round((parseIso(end) - parseIso(start)) / DAY) + 1;
 const lineTotal = (line, days) => line.daily ? line.amount * days : line.amount;
 const tripSum = (lines, days) => lines.reduce((s, l) => s + lineTotal(l, days), 0);
+const tripExpenses = id => all("expense").filter(e => e.tripId === id).sort((a, b) => b.date.localeCompare(a.date));
 const TRIP_LINES = [["Dépenses par jour", true], ["Essence voiture", false], ["Péages", false], ["Hébergement", false], ["Activités", false]];
 
 function renderTrips() {
@@ -1382,6 +1414,24 @@ function renderTrips() {
       ...t.lines.map(l => amountLine(l.daily ? `${l.label} (${euro(l.amount)} × ${days} j)` : l.label, lineTotal(l, days))));
     const months = monthsBetween(today.slice(0, 7), t.start.slice(0, 7));
     if (t.start > today && months > 0) card.append(el("p", `À mettre de côté : ${euro(Math.ceil(total / months))} par mois d'ici le départ.`, "mute"));
+    const linked = tripExpenses(t.id);
+    if (linked.length) {
+      const spent = sumAmounts(linked), rest = total - spent;
+      card.append(amountLine("Déjà dépensé", spent), amountLine(rest >= 0 ? "Reste sur le budget" : "Dépassement", Math.abs(rest), rest >= 0 ? "ok" : "bad"));
+      const bar = el("div", "", "bar " + (rest >= 0 ? "ok" : "bad")), fill = el("i");
+      fill.style.width = (total ? Math.min(spent * 100 / total, 100) : 100) + "%";
+      bar.append(fill);
+      const list = keepOpen(el("details"), "trip-" + t.id);
+      list.append(el("summary", `Dépenses rattachées (${linked.length})`), ...linked.map(e => {
+        const item = button("", () => editExpense(e));
+        item.className = "tap";
+        const top = el("span", "", "between");
+        top.append(el("span", e.note || docs.get(e.categoryId)?.name || "Dépense"), el("strong", euro(e.amount) + " ✎", "num"));
+        item.append(top, el("small", frDate(e.date), "mute"));
+        return item;
+      }));
+      card.append(bar, list);
+    }
     card.append(row(button("Modifier", () => editTrip(t))));
     return card;
   });
@@ -1445,6 +1495,51 @@ $("tripForm").addEventListener("submit", event => {
   const lines = readTripLines().filter(l => l.amount);
   if (lines.some(l => !l.label)) { fail("trip", "Donnez un nom à chaque poste chiffré."); return; }
   submit("trip", { kind: "trip", id: editing.trip ?? newId(), name, start, end, lines });
+});
+
+// Sauvegarde : toutes les données dans un fichier. La restauration ne fait qu'ajouter ce qui manque.
+$("backup").addEventListener("click", async () => {
+  const name = `carnet-sauvegarde-${todayIso()}.json`;
+  const content = JSON.stringify({ app: "carnet-maison", date: todayIso(), docs: [...docs.values()] });
+  const file = new File([content], name, { type: "application/json" });
+  try {
+    // Sur téléphone, le menu de partage permet « Enregistrer dans Fichiers ».
+    if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else {
+      const link = el("a");
+      link.href = URL.createObjectURL(file);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    }
+    say("Sauvegarde créée. Gardez ce fichier en lieu sûr.");
+  } catch (error) {
+    if (error.name !== "AbortError") say("Sauvegarde impossible sur ce navigateur.");
+  }
+});
+$("restore").addEventListener("click", () => { $("restoreFile").value = ""; $("restoreFile").click(); });
+$("restoreFile").addEventListener("change", async () => {
+  const file = $("restoreFile").files[0];
+  if (!file || !store) return;
+  let saved;
+  try { saved = JSON.parse(await file.text()); } catch {}
+  if (saved?.app !== "carnet-maison" || !Array.isArray(saved.docs)) { say("Ce fichier n'est pas une sauvegarde du Carnet."); return; }
+  const order = ["category", "trip", "income", "fixed", "expense", "equipment", "meta"];
+  const missing = saved.docs.filter(d => isDoc(d) && !docs.has(d.id)).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  if (!missing.length) { say("Rien à restaurer : tout est déjà présent."); return; }
+  const LABELS = { category: "catégorie(s)", trip: "séjour(s)", income: "ressource(s)", fixed: "prélèvement(s)", expense: "dépense(s)", equipment: "équipement(s)", meta: "réglage(s)" };
+  const summary = order.map(kind => [missing.filter(d => d.kind === kind).length, LABELS[kind]]).filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(", ");
+  if (!confirm(`Sauvegarde du ${isDate(saved.date) ? frDate(saved.date) : "?"} : remettre ${summary} absent(s) aujourd'hui ? Ce que vous avez supprimé depuis reviendra. Rien n'est écrasé.`)) return;
+  let done = 0;
+  try {
+    for (const d of missing) {
+      // La photo de facture d'un équipement supprimé n'existe plus.
+      await store.put(clean({ ...d, invoice: undefined }));
+      done++;
+      say(`Restauration : ${done}/${missing.length}`);
+    }
+    say(`${done} élément(s) restauré(s).`);
+  } catch { say(`Restauration interrompue après ${done} élément(s). Relancez-la.`); }
 });
 
 let tab = prefs.tab;

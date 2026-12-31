@@ -1491,7 +1491,7 @@ function renderCompare(month) {
 // Les 3 mois à venir : budgets et prélèvements prévus, vacances, et fins de prélèvements.
 function renderOutlook() {
   const current = currentMonth();
-  const nodes = [1, 2, 3].flatMap(n => {
+  const months = [1, 2, 3].map(n => {
     const month = shiftMonth(current, n), income = incomeFor(month);
     const list = expensesWith([month]).filter(e => monthOf(e) === month);
     const debits = sumAmounts(list.filter(e => e.fixedId));
@@ -1499,17 +1499,43 @@ function renderOutlook() {
     // Ce qui est déjà dépensé pour un séjour est compté dans son mois, on n'ajoute que le reste.
     const holidays = all("trip").filter(t => t.start.slice(0, 7) === month)
       .reduce((s, t) => s + Math.max(0, tripSum(t.lines, tripDays(t.start, t.end)) - sumAmounts(tripExpenses(t.id))), 0);
-    const rest = income - planned - holidays;
-    const head = amountLine(monthName(month), rest, rest >= 0 ? "ok" : "bad", hideSaving() || hideIncome());
-    if (!income) head.lastChild.textContent = "—";
-    const parts = [`Prévu : ${euro(planned)} dont ${euro(debits)} de prélèvements`, holidays ? `vacances : ${euro(holidays)}` : ""];
-    return [head, el("p", parts.filter(Boolean).join(" · "), "mute")];
+    return { month, income, debits, other: planned - debits, holidays, rest: income - planned - holidays };
   });
+  // Sans centimes, pour que les trois mois tiennent sur un téléphone.
+  const round = cents => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+  const header = (text, scope) => { const node = el("th", text); node.scope = scope; return node; };
+  const table = el("table", "", "outlook");
+  const head = table.createTHead().insertRow();
+  head.append(el("td"), ...months.map(m => header(parseIso(m.month + "-01").toLocaleDateString("fr-FR", { month: "short", year: "2-digit", timeZone: "UTC" }), "col")));
+  const body = table.createTBody();
+  const line = (label, value, cls) => {
+    const row = body.insertRow();
+    if (cls) row.className = cls;
+    row.append(header(label, "row"), ...months.map(m => {
+      const [text, state] = value(m);
+      return el("td", text, state);
+    }));
+  };
+  line("Ressources", m => [hideIncome() ? "••••" : m.income ? round(m.income) : "—"]);
+  line("Prélèvements", m => [round(m.debits)]);
+  line("Autres budgets", m => [round(m.other)]);
+  if (months.some(m => m.holidays)) line("Vacances", m => [round(m.holidays)]);
+  line("Reste", m => hideSaving() || hideIncome() ? ["••••"] : !m.income ? ["—"] : [round(m.rest), m.rest >= 0 ? "ok" : "bad"], "total");
+
+  const nodes = [table];
   const ends = all("fixed").filter(f => lastMonth(f) && lastMonth(f) >= f.start && lastMonth(f) >= current && lastMonth(f) <= shiftMonth(current, 2))
-    .sort((a, b) => lastMonth(a).localeCompare(lastMonth(b)))
-    .map(f => el("p", `🎉 ${debitName(f)} se termine en ${monthName(lastMonth(f))} : ${euro(f.amount)} par mois de moins dès ${monthName(shiftMonth(lastMonth(f), 1))}.`, "ok"));
-  $("outlook").replaceChildren(...nodes, ...ends,
-    el("small", "Le montant à droite est ce qui resterait : ressources moins les budgets (ou les prélèvements s'ils sont plus élevés) et les vacances du mois.", "mute"));
+    .sort((a, b) => lastMonth(a).localeCompare(lastMonth(b)));
+  if (ends.length) {
+    nodes.push(el("h3", "Prélèvements qui se terminent", "ends"), ...ends.map(f => {
+      const node = el("div", "", "end");
+      const label = el("span");
+      label.append(el("span", debitName(f)), el("small", `Dernier en ${monthName(lastMonth(f))}`, "mute"));
+      node.append(label, el("strong", `+ ${euro(f.amount)} / mois`, "num ok"));
+      return node;
+    }));
+  }
+  nodes.push(el("small", "Reste : ressources moins prélèvements, budgets et vacances du mois.", "mute"));
+  $("outlook").replaceChildren(...nodes);
 }
 
 // Vacances : le budget global est la somme des postes, ceux « par jour » multipliés par la durée.

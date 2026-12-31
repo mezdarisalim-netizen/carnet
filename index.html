@@ -206,6 +206,16 @@ nav button{display:flex;flex-direction:column;align-items:center;justify-content
 nav svg{flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button[aria-pressed="true"] svg{stroke-width:2.3}
 #add{bottom:calc(env(safe-area-inset-bottom) + 90px)}
+.profhead h3{margin:0}
+#profileClose{flex:none;width:44px;padding:0;text-align:center}
+#profileClose::before,#saveSwitchDay::before,#incomes::before,#people::before,#notify::before,#invite::before,#backup::before,#restore::before,#lockButton::before,#changePassword::before{content:none}
+.menu details{border:1px solid var(--line);border-radius:14px}
+.menu summary{min-height:50px;padding:0 14px;justify-content:space-between;font-weight:700;color:var(--fg);list-style:none}
+.menu summary::-webkit-details-marker{display:none}
+.menu summary::after{content:"▸";color:var(--mute)}.menu details[open]>summary::after{content:"▾"}
+.menu details>div{display:grid;gap:8px;padding:0 10px 10px}
+.menu details label,.menu details p{margin:0}
+#notify:not([hidden])~.localonly,#people:not([hidden])~.localonly{display:none}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -257,29 +267,39 @@ nav button[aria-pressed="true"] svg{stroke-width:2.3}
 </dialog>
 <header class="hero"><img class="logo" src="logo.png" alt="Logo SM" width="66" height="66"><div><h1>Carnet Maison</h1><p>Budget et entretien du foyer</p></div><button type="button" id="profileButton" aria-haspopup="dialog">👤 Profil</button></header>
 <dialog id="profileBox">
-<h3>Mon profil</h3>
+<div class="between profhead"><h3>Mon profil</h3><button type="button" id="profileClose" aria-label="Fermer" autofocus>✕</button></div>
 <p class="mute" id="profileLabel">Connecté avec l'adresse</p>
 <p><strong id="profileEmail">Aucun compte (mode local)</strong></p>
 <p class="mute" id="profileHome"></p>
-<label>Afficher le mois suivant à partir du jour<input id="switchDay" type="number" min="1" max="31" inputmode="numeric" placeholder="Désactivé"></label>
-<p class="mute"><small>Exemple : 26. Laissez vide pour désactiver.</small></p>
 <div class="menu">
-<button type="button" id="saveSwitchDay">Enregistrer ce jour</button>
+<details name="profil"><summary>🎨 Affichage</summary><div>
 <label>Apparence<select id="theme"><option value="auto">Automatique (réglage du téléphone)</option><option value="light">Clair</option><option value="dark">Sombre</option></select></label>
 <label class="check"><input type="checkbox" id="largeText">Grands caractères</label>
+<label class="check"><input type="checkbox" id="hideIncome">Masquer les ressources</label>
+<label class="check"><input type="checkbox" id="hideSaving">Masquer le mis de côté</label>
+</div></details>
+<details name="profil"><summary>💶 Budget</summary><div>
 <button type="button" id="incomes">Ressources du foyer</button>
-<label class="check"><input type="checkbox" id="hideIncome">🙈 Masquer les ressources</label>
-<label class="check"><input type="checkbox" id="hideSaving">🙈 Masquer le mis de côté</label>
+<label>Afficher le mois suivant à partir du jour<input id="switchDay" type="number" min="1" max="31" inputmode="numeric" placeholder="Désactivé"></label>
+<p class="mute"><small>Exemple : 26. Laissez vide pour désactiver.</small></p>
+<button type="button" id="saveSwitchDay">Enregistrer ce jour</button>
+</div></details>
+<details name="profil"><summary>👥 Foyer et notifications</summary><div>
+<button type="button" id="notify" hidden>Activer les notifications</button>
+<button type="button" id="people" hidden>Membres du foyer</button>
+<button type="button" id="invite" hidden>Inviter un membre</button>
+<p class="mute localonly"><small>Disponible avec un compte.</small></p>
+</div></details>
+<details name="profil"><summary>💾 Sauvegarde</summary><div>
 <button type="button" id="backup">Télécharger une sauvegarde</button>
 <button type="button" id="restore">Restaurer une sauvegarde</button>
 <input type="file" id="restoreFile" accept=".json,application/json" hidden>
-<button type="button" id="people" hidden>Membres du foyer</button>
-<button type="button" id="notify" hidden>Activer les notifications</button>
-<button type="button" id="invite" hidden>Inviter un membre</button>
+</div></details>
+<details name="profil"><summary>🔒 Sécurité</summary><div>
 <button type="button" id="lockButton">Activer un code</button>
 <button type="button" id="changePassword" hidden>Changer le mot de passe</button>
+</div></details>
 <button type="button" id="logout" class="bad" hidden>Se déconnecter</button>
-<button type="button" class="primary" id="profileClose">Fermer</button>
 </div>
 </dialog>
 <div id="pull" role="status" hidden></div>

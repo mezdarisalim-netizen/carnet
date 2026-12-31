@@ -116,10 +116,6 @@ dialog h3{font-size:21px;margin-bottom:14px}
 #lock{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg)}
 #lockForm{width:100%;max-width:340px}
 body.locked>main,body.locked>nav,body.locked>#add{visibility:hidden}
-#debits>summary{justify-content:space-between;min-height:44px;font-weight:700;text-transform:uppercase;font-size:13px;letter-spacing:.06em;list-style:none}
-#debits>summary::-webkit-details-marker{display:none}
-#debits>summary::after{content:"+";font-size:24px;color:var(--accent)}
-#debits[open]>summary::after{content:"\2212"}
 .sumhead{display:flex;flex-direction:column;align-items:flex-end}
 .sumhead{white-space:nowrap}
 .sumhead strong{font-size:13px;color:var(--ink,inherit)}
@@ -131,7 +127,7 @@ body.locked>main,body.locked>nav,body.locked>#add{visibility:hidden}
 .catfold>summary .grow,.subfold>summary .grow{flex:1}
 .catfold>summary::after,.subfold>summary::after{content:"▸";width:12px;text-align:right}
 .catfold[open]>summary::after,.subfold[open]>summary::after{content:"▾"}
-#debits .catfold .tap,#expenseList .catfold .tap{padding-left:26px}
+#fixedList .catfold .tap,#expenseList .catfold .tap{padding-left:26px}
 .lockbar{gap:8px}
 #login{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--bg)}
 #login[hidden]{display:none}
@@ -153,7 +149,7 @@ nav{padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(sa
 .between>strong{text-align:center}
 dialog{max-height:90vh;max-height:90dvh;overflow-x:hidden;overscroll-behavior:contain}
 @media (max-width:600px){dialog{max-height:calc(100dvh - env(safe-area-inset-top) - 12px);padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}.pair{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:480px){.cols{grid-template-columns:minmax(0,1fr) 76px 76px 40px;gap:4px;font-size:14px}.cols.two{grid-template-columns:minmax(0,1fr) 92px 48px}.cols .ico{display:none}}
+@media (max-width:480px){.cols{grid-template-columns:minmax(0,1fr) 74px 74px 48px;gap:4px;font-size:14px}.cols.two{grid-template-columns:minmax(0,1fr) 92px 48px}.cols .ico{display:none}}
 .logo{flex:none;width:66px;height:66px}
 @media (max-width:420px){.logo{width:56px;height:56px}}
 .signature{display:flex;justify-content:center;margin-top:24px}
@@ -191,6 +187,15 @@ nav button{font-size:13px}
 #outlook>small{display:block;margin-top:8px}
 body{overscroll-behavior-y:contain}
 #pull{position:fixed;z-index:8;left:50%;top:calc(env(safe-area-inset-top) + 8px);padding:8px 16px;border-radius:20px;background:var(--card);color:var(--accent);box-shadow:0 4px 14px #0004;font-size:14px;font-weight:600;white-space:nowrap;pointer-events:none}
+.block{margin:10px 0}
+.block>summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 4px;font-weight:700;text-transform:uppercase;font-size:13px;letter-spacing:.06em;color:var(--mute);list-style:none}
+.block>summary::-webkit-details-marker{display:none}
+.block>summary>span:first-child{flex:1}
+.block>summary .sum{color:var(--fg);letter-spacing:0;font-size:14px}
+.block>summary::after{content:"+";width:16px;text-align:center;font-size:22px;color:var(--accent)}
+.block[open]>summary::after{content:"\2212"}
+#alerts.alerting{border:1px solid var(--bad)}
+@media (max-width:480px){nav button{font-size:11.5px;padding-left:0;padding-right:0}}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -269,26 +274,50 @@ body{overscroll-behavior-y:contain}
 <p id="status" role="status" class="mute">Chargement des données...</p>
 <p id="sync" role="status" hidden></p>
 
-<section id="alerts" class="card" hidden></section>
+
+<div id="home" hidden>
+<section class="card" id="leftover" aria-label="Reste à vivre"></section>
+<div id="quick" class="links" aria-label="Saisie rapide" hidden></div>
+<details class="block" data-block="alerts" data-open>
+<summary><span>Alertes</span><span class="sum num" id="alertsSum"></span></summary>
+<section id="alerts" class="card"></section>
+</details>
+<details class="block" data-block="upcoming" data-open>
+<summary><span>Prélèvements sous 7 jours</span><span class="sum num" id="upcomingSum"></span></summary>
+<section id="upcoming" class="card"></section>
+</details>
+<details class="block" data-block="watch" data-open>
+<summary><span>Budgets à surveiller</span><span class="sum num" id="watchSum"></span></summary>
+<section id="watch" class="card"></section>
+</details>
+</div>
 
 <div id="money">
 <div class="column">
-<section class="card" id="leftover" aria-label="Reste à vivre"></section>
-<div id="quick" class="links" aria-label="Saisie rapide" hidden></div>
 <input id="search" type="search" placeholder="🔍 Rechercher : libellé, commerçant, montant" aria-label="Rechercher une dépense" autocomplete="off">
 <section class="card" id="results" hidden></section>
 <div class="switch" role="group" aria-label="Période"><button type="button" data-period="week" aria-pressed="false">Par semaine</button><button type="button" data-period="month" aria-pressed="true">Par mois</button></div>
 <div class="between"><button type="button" id="previous" aria-label="Période précédente">&lt;</button><strong id="periodLabel"></strong><button type="button" id="next" aria-label="Période suivante">&gt;</button></div>
+<details class="block" data-block="chart">
+<summary><span>Graphique</span><span class="sum num" id="chartSum"></span></summary>
 <div class="donut"><svg id="pie" viewBox="-1.02 -1.02 2.04 2.04" role="img" aria-label="Répartition des dépenses par catégorie"></svg><div><strong id="donutTotal"></strong><span class="mute">dépensés</span></div></div>
 <p class="mute">Catégories affichées sur le graphique</p>
 <div id="chips"></div>
+</details>
 </div>
 <div class="column">
-<h2 class="title">Récapitulatif</h2>
+<details class="block" data-block="recap" data-open>
+<summary><span>Récapitulatif</span></summary>
 <div id="recap"></div>
-<details class="card" id="debits"><summary>Dépenses par prélèvements</summary><div id="fixedList"></div></details>
-<h2>Dernières dépenses</h2>
+</details>
+<details class="block" data-block="debits">
+<summary><span>Dépenses par prélèvements</span><span class="sum num" id="debitsSum"></span></summary>
+<section class="card" id="fixedList"></section>
+</details>
+<details class="block" data-block="last">
+<summary><span>Dernières dépenses</span><span class="sum num" id="lastSum"></span></summary>
 <section class="card" id="expenseList"></section>
+</details>
 </div>
 </div>
 
@@ -313,22 +342,33 @@ body{overscroll-behavior-y:contain}
 <h2>Bilan de l'année</h2>
 <div class="between"><button type="button" id="previousYear" aria-label="Année précédente">&lt;</button><strong id="yearLabel"></strong><button type="button" id="nextYear" aria-label="Année suivante">&gt;</button></div>
 <div class="between monthnav"><button type="button" id="previousMonth" aria-label="Mois précédent">&lt;</button><strong id="reportMonthLabel"></strong><button type="button" id="nextMonth" aria-label="Mois suivant">&gt;</button></div>
-<h2>Prévision sur 3 mois</h2>
+<details class="block" data-block="outlook">
+<summary><span>Prévision sur 3 mois</span></summary>
 <section class="card" id="outlook"></section>
-<h2>Comparaison</h2>
+</details>
+<details class="block" data-block="compare">
+<summary><span>Comparaison</span></summary>
 <section class="card" id="compare"></section>
-<h2>Mis de côté à ce jour</h2>
+</details>
+<details class="block" data-block="saving" data-open>
+<summary><span>Mis de côté à ce jour</span></summary>
 <section class="card" id="saving"></section>
-<h2>Mis de côté prévu</h2>
+</details>
+<details class="block" data-block="forecast">
+<summary><span>Mis de côté prévu</span></summary>
 <section class="card" id="forecast"></section>
-<h2>Dépenses par catégorie</h2>
+</details>
+<details class="block" data-block="families">
+<summary><span>Dépenses par catégorie</span></summary>
 <div class="between totalbar"><p class="mute" id="yearTotal"></p><div class="switch unit" role="group" aria-label="Indicateurs"><button type="button" data-unit="percent" aria-pressed="true">%</button><button type="button" data-unit="euro" aria-pressed="false">€</button></div></div>
 <div id="families"></div>
+</details>
 </div>
 </main>
 <button type="button" class="primary" id="add" disabled>+ Dépense</button>
 <nav aria-label="Onglets">
-<button type="button" data-tab="money" aria-pressed="true">Dépenses</button>
+<button type="button" data-tab="home" aria-pressed="true">Accueil</button>
+<button type="button" data-tab="money" aria-pressed="false">Dépenses</button>
 <button type="button" data-tab="budgets" aria-pressed="false">Budgets</button>
 <button type="button" data-tab="trips" aria-pressed="false">Vacances</button>
 <button type="button" data-tab="report" aria-pressed="false">Bilan</button>

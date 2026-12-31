@@ -9,11 +9,14 @@ let store = null;
 let assets = null;
 // Réglages propres à chaque utilisateur, gardés sur l'appareil et synchronisés avec son compte.
 const PREFS_KEY = "carnet-prefs";
-const TABS = ["money", "budgets", "care", "trips", "report"];
+const TABS = ["home", "money", "budgets", "care", "trips", "report"];
 const cleanPrefs = p => ({
   unit: p?.unit === "euro" ? "euro" : "percent",
   period: p?.period === "week" ? "week" : "month",
-  tab: TABS.includes(p?.tab) ? p.tab : "money",
+  // Première ouverture depuis l'ajout de l'accueil : on y arrive, puis le dernier onglet est retenu.
+  home: true,
+  tab: p?.home === true && TABS.includes(p.tab) ? p.tab : "home",
+  blocks: Array.isArray(p?.blocks) ? p.blocks.filter(id => typeof id === "string" && /^[\w-]{1,40}$/.test(id)).slice(0, 30) : [],
   hideIncome: p?.hideIncome === true,
   hideSaving: p?.hideSaving === true,
   opened: Array.isArray(p?.opened) ? p.opened.filter(id => typeof id === "string" && /^[\w-]{1,80}$/.test(id)).slice(0, 100) : [],
@@ -520,22 +523,55 @@ const level = line => {
   return p === null ? "mute" : p > 100 ? "bad" : p >= line.category.threshold ? "warn" : "ok";
 };
 
-// Uniquement la période sélectionnée (mois ou semaine).
-function budgetAlerts(alerts) {
-  const [from] = range(period, offset);
-  const when = period === "week" ? "de la semaine" : "de " + monthName(from.slice(0, 7));
-  for (const root of totals(period, offset)) {
-    for (const line of [root, ...root.subs]) {
-      const c = line.category;
-      const explicit = period === "month"
-        ? (c.budgetMonth ?? (c.period === "month" ? c.budget : 0)) > 0 || (line === root && !budgetOf(c, "week") && line.budget > 0)
-        : (c.budgetWeek ?? (c.period === "week" ? c.budget : 0)) > 0;
-      const p = percent(line);
-      if (explicit && p !== null && p >= c.threshold) {
-        alerts.push(`${iconOf(c)} ${c.name} : ${p} % du budget ${when}${p > 100 ? " (dépassé)" : ""}`);
-      }
-    }
-  }
+// Budgets du mois et de la semaine en cours qui atteignent leur seuil d'alerte.
+function watchedBudgets() {
+  const month = currentMonth(), [from, to] = range("week", 0);
+  return ["month", "week"].flatMap(view => {
+    const bought = expensesIn(view, 0).filter(e => !e.fixedId).map(e => e.categoryId);
+    return totals(view, 0).flatMap(root => [root, ...root.subs].filter(line => {
+    const c = line.category;
+    const ids = [c.id, ...(line === root ? root.subs.map(s => s.category.id) : [])];
+    const explicit = view === "month"
+      ? (c.budgetMonth ?? (c.period === "month" ? c.budget : 0)) > 0 || (line === root && !budgetOf(c, "week") && line.budget > 0)
+      : (c.budgetWeek ?? (c.period === "week" ? c.budget : 0)) > 0;
+    const p = percent(line);
+    // Un prélèvement égal au budget (loyer...) n'est pas à surveiller.
+    return explicit && p !== null && p >= c.threshold && (p > 100 || ids.some(id => bought.includes(id)));
+  }).map(line => ({ ...line, view, month, week: { from, to } })));
+  }).sort((x, y) => percent(y) - percent(x));
+}
+
+function renderHome(alerts) {
+  const box = $("alerts");
+  box.classList.toggle("alerting", alerts.length > 0);
+  box.replaceChildren(...(alerts.length ? alerts.map(text => el("p", text, "bad")) : [el("p", "Aucune alerte.", "mute")]));
+  $("alertsSum").textContent = alerts.length ? String(alerts.length) : "";
+
+  const today = todayIso(), limit = isoOf(new Date(+parseIso(today) + 7 * DAY));
+  const next = debitsFor(today.slice(0, 7)).concat(debitsFor(shiftMonth(today.slice(0, 7), 1)))
+    .filter(d => d.date >= today && d.date <= limit).sort((x, y) => x.date.localeCompare(y.date));
+  $("upcomingSum").textContent = next.length ? euro(sumAmounts(next)) : "";
+  $("upcoming").replaceChildren(...(next.length ? next.map(d => {
+    const fixed = docs.get(d.fixedId);
+    const node = button("", () => editDebit(fixed));
+    node.className = "tap";
+    const top = el("span", "", "between");
+    const days = daysUntil(d.date);
+    top.append(el("span", debitName(fixed)), el("strong", euro(d.amount), "num"));
+    node.append(top, el("small", `${days === 0 ? "Aujourd'hui" : days === 1 ? "Demain" : `Dans ${days} jours`} · ${frDate(d.date)}`, "mute"));
+    return node;
+  }) : [el("p", "Aucun prélèvement dans les 7 jours.", "mute")]));
+
+  const watched = watchedBudgets();
+  $("watchSum").textContent = watched.length ? String(watched.length) : "";
+  $("watch").replaceChildren(...(watched.length ? watched.map(line => {
+    const node = button("", () => openDetail(line.category.id, line.month, line.view === "week" ? line.week : null));
+    node.className = "tap";
+    const top = el("span", "", "between");
+    top.append(el("span", `${iconOf(line.category)} ${line.category.name}`), el("strong", percent(line) + " %", "num " + level(line)));
+    node.append(top, progress(line), el("small", `${line.view === "month" ? "Ce mois" : "Cette semaine"} : ${euro(line.spent)} sur ${euro(line.budget)}`, "mute"));
+    return node;
+  }) : [el("p", "Tous les budgets sont sous leur seuil.", "mute")]));
 }
 
 function svg(tag, attributes) {
@@ -772,6 +808,7 @@ function renderDebits() {
   const shown = currentMonth();
   const today = todayIso();
   const due = debitsFor(shown);
+  $("debitsSum").textContent = euro(sumAmounts(due));
   const total = items => items.reduce((s, d) => s + d.amount, 0);
   box.append(el("p", `${monthName(shown)} : ${euro(total(due))}`, "mute"),
     el("p", `Déjà prélevé : ${euro(total(due.filter(d => d.date <= today)))} · À venir : ${euro(total(due.filter(d => d.date > today)))}`, "mute"));
@@ -920,11 +957,13 @@ function renderExpenses() {
   const lines = totals(period, offset);
   renderSummary();
   renderDonut(lines);
+  $("chartSum").textContent = euro(lines.reduce((s, l) => s + l.spent, 0));
   renderRecap(categoryTree());
   renderDebits();
   const list = $("expenseList");
   list.replaceChildren();
   const expenses = expensesIn(period, offset).sort((a, b) => b.date.localeCompare(a.date));
+  $("lastSum").textContent = expenses.length ? String(expenses.length) : "";
   if (!expenses.length) list.append(el("p", "Aucune dépense. Touchez « + Dépense » pour commencer.", "mute"));
   const renderItem = e => {
     const item = button("", () => e.fixedId ? editDebit(docs.get(e.fixedId)) : editExpense(e));
@@ -947,12 +986,7 @@ function render() {
   renderSearch();
   renderTrips();
   renderReport();
-  budgetAlerts(alerts);
-  const box = $("alerts");
-  box.hidden = false;
-  box.replaceChildren(el("h2", `Alertes (${alerts.length})`), ...(alerts.length
-    ? alerts.map(text => el("p", text, "bad"))
-    : [el("p", "✅ Aucune alerte pour le moment.", "mute")]));
+  renderHome(alerts);
 }
 
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
@@ -1387,7 +1421,7 @@ const sumAmounts = list => list.reduce((s, e) => s + e.amount, 0);
 
 // Reste à vivre : ressources, moins les dépenses, moins les prélèvements encore à venir.
 function renderLeftover() {
-  const month = period === "month" ? range("month", offset)[0].slice(0, 7) : currentMonth();
+  const month = currentMonth();
   const today = todayIso(), income = incomeFor(month);
   const list = expensesWith([month]).filter(e => monthOf(e) === month);
   const upcoming = list.filter(e => e.fixedId && e.date > today);
@@ -1682,7 +1716,7 @@ $("restoreFile").addEventListener("change", async () => {
 });
 
 let tab = prefs.tab;
-const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()], trips: ["+ Vacances", () => editTrip()] };
+const ADD = { home: ["+ Dépense", () => editExpense()], money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()], trips: ["+ Vacances", () => editTrip()] };
 $("add").addEventListener("click", () => ADD[tab][1]());
 
 function showTab(name) {
@@ -1696,7 +1730,16 @@ function showPeriod(name) {
   offset = 0;
   document.querySelectorAll("[data-period]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.period === name)));
 }
+// Blocs réductibles : seuls les écarts avec l'état par défaut sont enregistrés.
+const blocks = document.querySelectorAll("details[data-block]");
+const applyBlocks = () => blocks.forEach(node => { node.open = node.hasAttribute("data-open") !== prefs.blocks.includes(node.dataset.block); });
+blocks.forEach(node => node.addEventListener("toggle", () => {
+  const id = node.dataset.block, flipped = node.open !== node.hasAttribute("data-open");
+  if (flipped === prefs.blocks.includes(id)) return;
+  savePrefs({ blocks: flipped ? [...prefs.blocks, id] : prefs.blocks.filter(x => x !== id) });
+}));
 function applyPrefs() {
+  applyBlocks();
   showTab(prefs.tab);
   showPeriod(prefs.period);
   syncPrivacy();

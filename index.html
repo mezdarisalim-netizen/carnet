@@ -202,6 +202,10 @@ html.large .cmp{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:4px;row
 html.large .cmp>:first-child{grid-column:1/-1;font-weight:700}
 nav button,html.large nav button{font-size:min(.75rem,3vw)}
 @media (min-width:600px){nav button,html.large nav button{font-size:.875rem}}
+nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding-top:4px;padding-bottom:4px}
+nav svg{flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-pressed="true"] svg{stroke-width:2.3}
+#add{bottom:calc(env(safe-area-inset-bottom) + 90px)}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -375,12 +379,12 @@ nav button,html.large nav button{font-size:min(.75rem,3vw)}
 </main>
 <button type="button" class="primary" id="add" disabled>+ Dépense</button>
 <nav aria-label="Onglets">
-<button type="button" data-tab="home" aria-pressed="true">Accueil</button>
-<button type="button" data-tab="money" aria-pressed="false">Dépenses</button>
-<button type="button" data-tab="budgets" aria-pressed="false">Budgets</button>
-<button type="button" data-tab="trips" aria-pressed="false">Vacances</button>
-<button type="button" data-tab="report" aria-pressed="false">Bilan</button>
-<button type="button" data-tab="care" aria-pressed="false">Entretien</button>
+<button type="button" data-tab="home" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg><span>Accueil</span></button>
+<button type="button" data-tab="money" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v10a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><path d="M16 14h.01"/></svg><span>Dépenses</span></button>
+<button type="button" data-tab="budgets" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a8.5 8.5 0 1 0 9 9h-9z"/><path d="M15 3a7 7 0 0 1 6 6h-6z"/></svg><span>Budgets</span></button>
+<button type="button" data-tab="trips" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M8 7v13M16 7v13"/></svg><span>Vacances</span></button>
+<button type="button" data-tab="report" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/></svg><span>Bilan</span></button>
+<button type="button" data-tab="care" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.8-.7-.7-2.8z"/></svg><span>Entretien</span></button>
 </nav>
 <dialog id="expenseBox"><form id="expenseForm" novalidate>
 <h3 id="expenseTitle">Nouvelle dépense</h3>

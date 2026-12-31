@@ -106,3 +106,11 @@ test("les rappels du serveur donnent les mêmes dates de prélèvement", async (
     assert.equal(debitReminders(docs, date, new Set()).length, 1, date);
   }
 });
+
+test("durée en années, mois et jours", () => {
+  assert.equal(c.durationText("2026-12-31", "2027-12-28"), "11 mois et 28 jours");
+  assert.equal(c.durationText("2026-12-31", "2029-03-01"), "2 ans, 2 mois et 1 jour");
+  assert.equal(c.durationText("2026-01-31", "2026-02-28"), "1 mois");
+  assert.equal(c.durationText("2026-12-31", "2027-01-01"), "1 jour");
+  assert.equal(c.durationText("2026-12-31", "2027-12-31"), "1 an");
+});

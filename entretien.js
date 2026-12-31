@@ -105,7 +105,7 @@ function equipmentState(d) {
     }
     if (d.serviceDate) {
       const left = daysUntil(d.serviceDate);
-      lines.push([left >= 0 ? `Entretien avant le ${frDate(d.serviceDate)} : ${left} jours restants` : `Entretien en retard de ${-left} jours`, left < 0 ? "bad" : left <= 30 ? "warn" : "ok"]);
+      lines.push([left >= 0 ? `Entretien avant le ${frDate(d.serviceDate)} : ${left ? "reste " + durationText(todayIso(), d.serviceDate) : "c'est aujourd'hui"}` : `Entretien en retard de ${durationText(d.serviceDate, todayIso())}`, left < 0 ? "bad" : left <= 30 ? "warn" : "ok"]);
       if (left <= 30) alerts.push(left >= 0 ? `entretien dans ${left} jours` : "entretien en retard");
       if (left > 30) links.push(calendarLink("Rappel entretien", "Entretien dans 30 jours : " + d.name, d.serviceDate));
     }

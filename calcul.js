@@ -9,6 +9,14 @@ const addMonths = (iso, months) => {
   const last = new Date(Date.UTC(y, m + months, 0)).getUTCDate();
   return isoOf(new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))));
 };
+// Écart entre deux dates (from <= to) en toutes lettres : "1 an, 2 mois et 3 jours".
+const durationText = (from, to) => {
+  let months = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+  if (addMonths(from, months) > to) months--;
+  const days = Math.round((parseIso(to) - parseIso(addMonths(from, months))) / DAY), years = Math.floor(months / 12), rest = months % 12;
+  const parts = [years && `${years} an${years > 1 ? "s" : ""}`, rest && `${rest} mois`, days && `${days} jour${days > 1 ? "s" : ""}`].filter(Boolean);
+  return parts.length > 1 ? parts.slice(0, -1).join(", ") + " et " + parts.at(-1) : parts[0] ?? "0 jour";
+};
 const lastDayOf = month => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 const shiftMonth = (month, n) => addMonths(month + "-01", n).slice(0, 7);
 const monthsBetween = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5)) - Number(a.slice(5));
@@ -71,7 +79,7 @@ const tripSum = (lines, days) => lines.reduce((s, l) => s + lineTotal(l, days), 
 
 if (typeof module !== "undefined") {
   module.exports = {
-    addMonths, shiftMonth, monthsBetween, monthOf, budgetMonth, periodEnd, mondayOf, sundayOf, weekOf, weekNumber,
+    addMonths, durationText, shiftMonth, monthsBetween, monthOf, budgetMonth, periodEnd, mondayOf, sundayOf, weekOf, weekNumber,
     lastMonth, dueDate, paidCount, debitsOf, convert, budgetOf, groupBudget, sumAmounts, tripDays, lineTotal, tripSum
   };
 }

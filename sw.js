@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "carnet-cloud-v24";
+const CACHE = "carnet-cloud-v25";
 const FILES = ["./", "index.html", "app.js", "lock.js", "supabase.js", "config.js", "cloud.js", "push.js", "boot.js", "manifest.webmanifest", "icon-180.png", "logo.png", "icon-512.png"];
 
 self.addEventListener("install", event => {
@@ -14,15 +14,18 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET" || new URL(event.request.url).origin !== location.origin) return;
-  event.respondWith(fetch(event.request)
-    .then(response => {
-      if (response.ok) {
-        const copy = response.clone();
-        event.waitUntil(caches.open(CACHE).then(cache => cache.put(event.request, copy)));
-      }
-      return response;
-    })
-    .catch(() => caches.match(event.request, { ignoreSearch: true }).then(hit => hit ?? caches.match("index.html"))));
+  const cached = () => caches.match(event.request, { ignoreSearch: true });
+  const network = fetch(event.request).then(response => {
+    if (response.ok) {
+      const copy = response.clone();
+      event.waitUntil(caches.open(CACHE).then(cache => cache.put(event.request, copy)));
+    }
+    return response;
+  });
+  // Réseau absent ou trop lent (4 s) : on sert la copie gardée sur le téléphone.
+  const slow = new Promise(done => setTimeout(done, 4000)).then(cached).then(hit => hit ?? network);
+  event.respondWith(Promise.race([network, slow])
+    .catch(() => cached().then(hit => hit ?? caches.match("index.html"))));
 });
 
 self.addEventListener("push", event => {

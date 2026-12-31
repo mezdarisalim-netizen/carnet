@@ -169,6 +169,12 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:15px;color:var(--fg)}.check input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--accent)}.totalbar{margin-bottom:8px}.switch.unit{flex:none;margin:0}.switch.unit button{min-width:48px;min-height:36px;padding:4px 10px}
 #saveSwitchDay::before{content:"💾";margin-right:8px}#incomes::before{content:"💶";margin-right:8px}#people::before{content:"👥";margin-right:8px}#notify::before{content:"🔔";margin-right:8px}#invite::before{content:"✉️";margin-right:8px}#lockButton::before{content:"🔒";margin-right:8px}#changePassword::before{content:"🔑";margin-right:8px}#logout::before{content:"🚪";margin-right:8px}#profileClose::before{content:"✖️";margin-right:8px}
 .menu button{text-align:left;padding-left:14px}.menu .check{padding-left:14px}
+nav button{font-size:13px}
+#sync{background:var(--line);border-radius:12px;padding:8px 12px;margin-top:10px;font-size:14px}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,78px));gap:6px;align-items:start;text-align:right;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 0}
+.cmp+.cmp{border-top:1px solid var(--line)}.cmp>:first-child{text-align:left;overflow-wrap:anywhere}.cmp small{display:block;font-size:12px}
+.tripline{display:grid;grid-template-columns:minmax(0,1fr) 92px 44px;gap:6px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.tripline input,.tripline select{margin:0}.tripline select{grid-column:1/3}.tripline button{padding:0}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -241,11 +247,13 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 </div>
 </dialog>
 <p id="status" role="status" class="mute">Chargement des données...</p>
+<p id="sync" role="status" hidden></p>
 
 <section id="alerts" class="card" hidden></section>
 
 <div id="money">
 <div class="column">
+<section class="card" id="leftover" aria-label="Reste à vivre"></section>
 <div class="switch" role="group" aria-label="Période"><button type="button" data-period="week" aria-pressed="false">Par semaine</button><button type="button" data-period="month" aria-pressed="true">Par mois</button></div>
 <div class="between"><button type="button" id="previous" aria-label="Période précédente">&lt;</button><strong id="periodLabel"></strong><button type="button" id="next" aria-label="Période suivante">&gt;</button></div>
 <div class="donut"><svg id="pie" viewBox="-1.02 -1.02 2.04 2.04" role="img" aria-label="Répartition des dépenses par catégorie"></svg><div><strong id="donutTotal"></strong><span class="mute">dépensés</span></div></div>
@@ -272,10 +280,17 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <div id="equipmentList"></div>
 </div>
 
+<div id="trips" hidden>
+<h2>Budgets vacances</h2>
+<div id="tripList"></div>
+</div>
+
 <div id="report" hidden>
 <h2>Bilan de l'année</h2>
 <div class="between"><button type="button" id="previousYear" aria-label="Année précédente">&lt;</button><strong id="yearLabel"></strong><button type="button" id="nextYear" aria-label="Année suivante">&gt;</button></div>
 <div class="between monthnav"><button type="button" id="previousMonth" aria-label="Mois précédent">&lt;</button><strong id="reportMonthLabel"></strong><button type="button" id="nextMonth" aria-label="Mois suivant">&gt;</button></div>
+<h2>Comparaison</h2>
+<section class="card" id="compare"></section>
 <h2>Mis de côté à ce jour</h2>
 <section class="card" id="saving"></section>
 <h2>Mis de côté prévu</h2>
@@ -289,6 +304,7 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <nav aria-label="Onglets">
 <button type="button" data-tab="money" aria-pressed="true">Dépenses</button>
 <button type="button" data-tab="budgets" aria-pressed="false">Budgets</button>
+<button type="button" data-tab="trips" aria-pressed="false">Vacances</button>
 <button type="button" data-tab="report" aria-pressed="false">Bilan</button>
 <button type="button" data-tab="care" aria-pressed="false">Entretien</button>
 </nav>
@@ -345,6 +361,22 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 <p class="bad" id="equipmentError" role="alert"></p>
 <div class="actions"><button type="button" data-close="equipment">Annuler</button><button class="primary" id="equipmentSubmit">Enregistrer</button></div>
 <div class="actions"><button type="button" class="bad" id="equipmentDelete">Supprimer</button></div>
+</form></dialog>
+<dialog id="tripBox"><form id="tripForm" novalidate>
+<h3 id="tripTitle">Vacances</h3>
+<label>Nom<input id="tripName" maxlength="60" placeholder="Ex. : Été en Bretagne"></label>
+<div class="pair"><label>Départ<input id="tripStart" type="date"></label><label>Retour<input id="tripEnd" type="date"></label></div>
+<div id="tripLines"></div>
+<div class="actions"><button type="button" id="tripAddLine">+ Poste</button></div>
+<details><summary>Calculer l'essence</summary>
+<label>Distance aller-retour (km)<input id="fuelKm" type="number" min="0" inputmode="numeric"></label>
+<div class="pair"><label>Consommation (L/100 km)<input id="fuelUse" type="number" min="0" step="0.1" inputmode="decimal"></label><label>Prix du litre (€)<input id="fuelPrice" type="number" min="0" step="0.001" inputmode="decimal"></label></div>
+<div class="actions"><button type="button" id="fuelApply">Reporter dans « Essence voiture »</button></div>
+</details>
+<p class="between"><span>Budget global</span><strong class="big" id="tripTotal"></strong></p>
+<p class="bad" id="tripError" role="alert"></p>
+<div class="actions"><button type="button" data-close="trip">Annuler</button><button class="primary" id="tripSubmit">Enregistrer</button></div>
+<div class="actions"><button type="button" class="bad" id="tripDelete">Supprimer</button></div>
 </form></dialog>
 <dialog id="incomeListBox">
 <h3>Ressources du foyer</h3>

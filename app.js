@@ -9,7 +9,7 @@ let store = null;
 let assets = null;
 // Réglages propres à chaque utilisateur, gardés sur l'appareil et synchronisés avec son compte.
 const PREFS_KEY = "carnet-prefs";
-const TABS = ["money", "budgets", "care", "report"];
+const TABS = ["money", "budgets", "care", "trips", "report"];
 const cleanPrefs = p => ({
   unit: p?.unit === "euro" ? "euro" : "percent",
   period: p?.period === "week" ? "week" : "month",
@@ -62,7 +62,7 @@ async function syncPrefs() {
 
 let period = prefs.period;
 let offset = 0;
-const editing = { equipment: null, expense: null, category: null, income: null };
+const editing = { equipment: null, expense: null, category: null, income: null, trip: null };
 
 const ICONS = ["🏠", "🔑", "⚡", "💧", "📶", "🛡️", "🛒", "🍽️", "🥖", "🚗", "⛽", "🔧", "🅿️", "🚌", "✈️", "❤️", "💊", "🩺", "🎉", "🏋️", "🎬", "📺", "🎮", "👨‍👩‍👧", "🧒", "👕", "🎓", "🐾", "🎁", "💼", "🧾", "🏦", "💳", "📱", "🛋️", "🔨", "🌿", "📦", "📉", "🛍️", "💰", "🧺", "🥩", "☂️", "🚘", "🍼", "🏷️"];
 const DEFAULT_ICONS = {
@@ -114,6 +114,8 @@ const validators = {
     && isOptional(d.count, v => isCount(v, 600) && v > 0) && isOptional(d.end, isMonth)
     && isOptional(d.product, isShort) && isOptional(d.organism, isShort) && isOptional(d.payer, isShort),
   meta: () => true,
+  trip: d => isText(d.name) && isDate(d.start) && isDate(d.end) && d.end >= d.start && Array.isArray(d.lines) && d.lines.length <= 30
+    && d.lines.every(l => !!l && isText(l.label) && isCount(l.amount, 1e11) && typeof l.daily === "boolean"),
   income: d => isText(d.name) && isCount(d.amount, 1e11) && d.amount > 0 && isMonth(d.start) && typeof d.monthly === "boolean" && isOptional(d.end, isMonth),
   expense: d => isOptional(d.week, isDate) && isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
 };
@@ -209,6 +211,7 @@ async function connect() {
     docs.clear();
     snap.docs.forEach(s => { const d = { ...s.data(), id: s.id }; if (isDoc(d)) docs.set(d.id, d); });
     if (snap.metadata.fromCache && !store) return;
+    if ($("status").textContent.startsWith("Accès aux données")) say("");
     if (!store) ready(remote, ""); else render();
     if (initialised || snap.metadata.fromCache) return;
     initialised = true;
@@ -237,7 +240,7 @@ function row(...nodes) {
   return node;
 }
 
-const TITLES = { expense: ["Nouvelle dépense", "Modifier la dépense"], category: ["Nouvelle catégorie", "Modifier la catégorie"], equipment: ["Nouvel équipement", "Modifier l'équipement"], income: ["Nouvelle ressource", "Modifier la ressource"] };
+const TITLES = { expense: ["Nouvelle dépense", "Modifier la dépense"], category: ["Nouvelle catégorie", "Modifier la catégorie"], equipment: ["Nouvel équipement", "Modifier l'équipement"], income: ["Nouvelle ressource", "Modifier la ressource"], trip: ["Nouvelles vacances", "Modifier les vacances"] };
 const fail = (kind, text) => { $(kind + "Error").textContent = text; };
 
 function openForm(kind, id = null) {
@@ -879,6 +882,8 @@ function render() {
   renderEquipment(alerts);
   renderExpenses();
   renderDetail();
+  renderLeftover();
+  renderTrips();
   renderReport();
   budgetAlerts(alerts);
   const box = $("alerts");
@@ -1029,7 +1034,7 @@ async function removeDoc(kind, id) {
   if (kind === "equipment") await removeAsset(doc?.invoice);
 }
 
-for (const kind of ["equipment", "expense", "category", "income"]) {
+for (const kind of ["equipment", "expense", "category", "income", "trip"]) {
   $(kind + "Delete").addEventListener("click", async () => {
     const node = $(kind + "Delete");
     if (node.textContent === "Supprimer") { node.textContent = "Confirmer la suppression"; return; }
@@ -1111,6 +1116,7 @@ function renderReport() {
   const total = list => list.reduce((sum, e) => sum + e.amount, 0);
   const monthExpenses = expensesWith([month]).filter(e => monthOf(e) === month);
   const income = incomeFor(month);
+  renderCompare(month);
   renderActual(income, total(monthExpenses), months.map(m => ({ month: m, income: incomeFor(m), spent: total(expenses.filter(e => monthOf(e) === m)) })).filter(r => r.income));
   renderForecast(income, monthExpenses);
   renderFamilies(expenses, total(expenses), month);
@@ -1298,8 +1304,151 @@ for (const [id, key] of Object.entries(PRIVACY)) {
 }
 syncPrivacy();
 
+// Dernier jour du mois budgétaire : la veille du jour de bascule s'il est réglé.
+function monthEnd(month) {
+  const y = Number(month.slice(0, 4)), m = Number(month.slice(5));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate(), day = switchDay();
+  return isoOf(new Date(Date.UTC(y, m - 1, day ? Math.min(day, last) - 1 : last)));
+}
+
+const sumAmounts = list => list.reduce((s, e) => s + e.amount, 0);
+
+// Reste à vivre : ressources, moins les dépenses, moins les prélèvements encore à venir.
+function renderLeftover() {
+  const month = period === "month" ? range("month", offset)[0].slice(0, 7) : currentMonth();
+  const today = todayIso(), income = incomeFor(month);
+  const list = expensesWith([month]).filter(e => monthOf(e) === month);
+  const upcoming = list.filter(e => e.fixedId && e.date > today);
+  const done = list.filter(e => !upcoming.includes(e));
+  const box = $("leftover");
+  box.replaceChildren(el("h3", "Reste à vivre · " + monthName(month)));
+  if (!income) { box.append(...noIncome()); return; }
+  const rest = income - sumAmounts(list), masked = hideIncome() || hideSaving();
+  box.append(el("p", masked ? HIDDEN : euro(rest), "big " + (masked ? "" : rest >= 0 ? "ok" : "bad")));
+  const days = month === currentMonth() ? daysUntil(monthEnd(month)) + 1 : 0;
+  if (!masked && days > 0 && rest > 0) box.append(el("p", `soit ${euro(Math.floor(rest / days))} par jour jusqu'au ${frDate(monthEnd(month))}`, "mute"));
+  box.append(amountLine("Ressources", income, "", hideIncome()), amountLine("Déjà dépensé", sumAmounts(done)), amountLine("Prélèvements à venir", sumAmounts(upcoming)));
+}
+
+// Mois choisi face au mois précédent et au même mois de l'an dernier.
+// Pour le mois en cours, les trois sont arrêtés à la même date.
+function renderCompare(month) {
+  const today = todayIso(), partial = month === currentMonth();
+  const columns = [0, -1, -12].map(shift => {
+    const m = shiftMonth(month, shift), limit = partial ? addMonths(today, shift) : "9999-12-31";
+    return { month: m, list: expensesWith([m]).filter(e => monthOf(e) === m && e.date <= limit) };
+  });
+  const short = m => parseIso(m + "-01").toLocaleDateString("fr-FR", { month: "short", year: "2-digit", timeZone: "UTC" });
+  const line = (label, ids, cls) => {
+    const values = columns.map(c => {
+      const list = ids ? c.list.filter(e => ids.includes(e.categoryId)) : c.list;
+      return c.list.length ? sumAmounts(list) : null;
+    });
+    const node = el("div", "", "cmp" + (cls ? " " + cls : ""));
+    node.append(el("span", label));
+    values.forEach((value, i) => {
+      const cell = el(cls ? "strong" : "span", value === null ? "—" : euro(value), "num");
+      if (i && value !== null && values[0] !== null && values[0] !== value) {
+        const gap = values[0] - value;
+        cell.append(el("small", (gap > 0 ? "+" : "−") + euro(Math.abs(gap)), gap > 0 ? "bad" : "ok"));
+      }
+      node.append(cell);
+    });
+    return { node, values };
+  };
+  const head = el("div", "", "cmp head mute");
+  head.append(el("span", "Catégorie"), ...columns.map(c => el("span", short(c.month))));
+  const rows = categoryTree()
+    .map(({ category, children }) => line(`${iconOf(category)} ${category.name}`, [category.id, ...children.map(c => c.id)]))
+    .filter(r => r.values.some(Boolean)).sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0));
+  $("compare").replaceChildren(head, line("Total", null, "total").node, ...rows.map(r => r.node),
+    el("small", (partial ? `Mois en cours : les trois colonnes sont arrêtées au ${dayMonth(today)}. ` : "") + "L'écart indique ce que le mois choisi a coûté en plus (+) ou en moins (−).", "mute"));
+}
+
+// Vacances : le budget global est la somme des postes, ceux « par jour » multipliés par la durée.
+const tripDays = (start, end) => Math.round((parseIso(end) - parseIso(start)) / DAY) + 1;
+const lineTotal = (line, days) => line.daily ? line.amount * days : line.amount;
+const tripSum = (lines, days) => lines.reduce((s, l) => s + lineTotal(l, days), 0);
+const TRIP_LINES = [["Dépenses par jour", true], ["Essence voiture", false], ["Péages", false], ["Hébergement", false], ["Activités", false]];
+
+function renderTrips() {
+  const today = todayIso();
+  const trips = all("trip").sort((a, b) => (a.end < today) - (b.end < today) || a.start.localeCompare(b.start));
+  const cards = trips.map(t => {
+    const days = tripDays(t.start, t.end), total = tripSum(t.lines, days);
+    const card = el("article", "", "card");
+    card.append(el("h3", t.name), el("p", `${frDate(t.start)} au ${frDate(t.end)} · ${days} jour${days > 1 ? "s" : ""}${t.end < today ? " · terminées" : ""}`, "mute"),
+      el("p", euro(total), "big"),
+      ...t.lines.map(l => amountLine(l.daily ? `${l.label} (${euro(l.amount)} × ${days} j)` : l.label, lineTotal(l, days))));
+    const months = monthsBetween(today.slice(0, 7), t.start.slice(0, 7));
+    if (t.start > today && months > 0) card.append(el("p", `À mettre de côté : ${euro(Math.ceil(total / months))} par mois d'ici le départ.`, "mute"));
+    card.append(row(button("Modifier", () => editTrip(t))));
+    return card;
+  });
+  $("tripList").replaceChildren(...(cards.length ? cards : [el("p", "Aucunes vacances prévues. Touchez « + Vacances ».", "mute")]));
+}
+
+const tripRows = () => [...$("tripLines").children];
+const readTripLines = () => tripRows().map(node => ({
+  label: node.querySelector("input[type=text]").value.trim(),
+  amount: Math.round(Number(node.querySelector("input[type=number]").value) * 100),
+  daily: node.querySelector("select").value === "day"
+}));
+
+function updateTripTotal() {
+  const start = $("tripStart").value, end = $("tripEnd").value;
+  const days = start && end && end >= start ? tripDays(start, end) : 1;
+  $("tripTotal").textContent = euro(tripSum(readTripLines(), days));
+}
+
+function addTripLine(label = "", amount = 0, daily = false) {
+  const node = el("div", "", "tripline");
+  const name = el("input"), value = el("input"), kind = el("select");
+  name.type = "text"; name.maxLength = 60; name.value = label; name.placeholder = "Poste"; name.setAttribute("aria-label", "Nom du poste");
+  value.type = "number"; value.min = "0"; value.step = "0.01"; value.inputMode = "decimal"; value.placeholder = "€";
+  value.value = amount ? (amount / 100).toFixed(2) : ""; value.setAttribute("aria-label", "Montant en euros");
+  kind.append(new Option("Montant total", "total"), new Option("Par jour (× durée)", "day"));
+  kind.value = daily ? "day" : "total"; kind.setAttribute("aria-label", "Calcul du poste");
+  const remove = button("✕", () => { node.remove(); updateTripTotal(); });
+  remove.setAttribute("aria-label", "Retirer le poste");
+  node.append(name, value, remove, kind);
+  $("tripLines").append(node);
+  return node;
+}
+
+function editTrip(t) {
+  openForm("trip", t?.id ?? null);
+  $("tripName").value = t?.name ?? "";
+  $("tripStart").value = t?.start ?? "";
+  $("tripEnd").value = t?.end ?? "";
+  $("tripLines").replaceChildren();
+  if (t) t.lines.forEach(l => addTripLine(l.label, l.amount, l.daily));
+  else TRIP_LINES.forEach(([label, daily]) => addTripLine(label, 0, daily));
+  updateTripTotal();
+}
+
+$("tripAddLine").addEventListener("click", () => addTripLine());
+$("tripForm").addEventListener("input", updateTripTotal);
+$("fuelApply").addEventListener("click", () => {
+  const cost = Number($("fuelKm").value) * Number($("fuelUse").value) / 100 * Number($("fuelPrice").value);
+  if (!(cost > 0)) { fail("trip", "Indiquez la distance, la consommation et le prix du litre."); return; }
+  fail("trip", "");
+  const node = tripRows().find(n => n.querySelector("input[type=text]").value.trim() === "Essence voiture") ?? addTripLine("Essence voiture");
+  node.querySelector("input[type=number]").value = cost.toFixed(2);
+  node.querySelector("select").value = "total";
+  updateTripTotal();
+});
+$("tripForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const name = $("tripName").value.trim(), start = $("tripStart").value, end = $("tripEnd").value;
+  if (!name || !start || !end || end < start) { fail("trip", "Indiquez un nom, un départ et un retour (après le départ)."); return; }
+  const lines = readTripLines().filter(l => l.amount);
+  if (lines.some(l => !l.label)) { fail("trip", "Donnez un nom à chaque poste chiffré."); return; }
+  submit("trip", { kind: "trip", id: editing.trip ?? newId(), name, start, end, lines });
+});
+
 let tab = prefs.tab;
-const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()] };
+const ADD = { money: ["+ Dépense", () => editExpense()], budgets: ["+ Catégorie", () => editCategory()], care: ["+ Équipement", () => editEquipment()], report: ["+ Ressource", () => editIncome()], trips: ["+ Vacances", () => editTrip()] };
 $("add").addEventListener("click", () => ADD[tab][1]());
 
 function showTab(name) {

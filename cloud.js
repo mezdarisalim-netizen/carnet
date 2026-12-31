@@ -1,10 +1,12 @@
 "use strict";
 (() => {
-  const PAGE = 1000, PERIOD = 5000, URL_LIFE = 3600, CACHE_KEY = "carnet-cloud-cache", EMAIL_KEY = "carnet-email";
+  const PAGE = 1000, PERIOD = 5000, URL_LIFE = 3600, CACHE_KEY = "carnet-cloud-cache", EMAIL_KEY = "carnet-email", OUTBOX_KEY = "carnet-cloud-outbox";
   // A lire avant la création du client, qui efface ces informations de l'adresse.
   const link = new URLSearchParams(location.hash.slice(1));
   const recovering = link.get("type") === "recovery", linkFailed = !!link.get("error_code");
-  const client = window.supabase.createClient(window.CARNET_CONFIG.url, window.CARNET_CONFIG.key);
+  // Réseau faible : une requête de données sans réponse est abandonnée au bout de 8 secondes (les factures ne sont pas concernées).
+  const timedFetch = (url, options = {}) => fetch(url, String(url).includes("/rest/") && AbortSignal.timeout ? { ...options, signal: options.signal ?? AbortSignal.timeout(8000) } : options);
+  const client = window.supabase.createClient(window.CARNET_CONFIG.url, window.CARNET_CONFIG.key, { global: { fetch: timedFetch } });
   const byId = id => document.getElementById(id);
 
   let items = {}, listener = null, onError = null, shown = "", queue = Promise.resolve(), offline = false;
@@ -26,10 +28,25 @@
   }
 
   const forget = () => [CACHE_KEY, HOME_KEY].forEach(key => localStorage.removeItem(key));
+
+  // Saisies en attente d'envoi : une seule par élément, la plus récente.
+  const outbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY)) ?? []; } catch { return []; } };
+  const keepOutbox = list => list.length ? localStorage.setItem(OUTBOX_KEY, JSON.stringify(list)) : localStorage.removeItem(OUTBOX_KEY);
+  const overlay = target => {
+    for (const op of outbox()) op.data ? (target[op.id] = op.data) : delete target[op.id];
+    return target;
+  };
+  const showSync = refused => {
+    const count = outbox().length, node = byId("sync");
+    const waiting = count ? `${count} saisie${count > 1 ? "s" : ""} en attente d'envoi` : "";
+    node.textContent = [!navigator.onLine ? "📴 Hors connexion" : "", waiting, refused ? `⚠️ ${refused} saisie(s) refusée(s) par le serveur` : ""].filter(Boolean).join(" · ");
+    node.hidden = !node.textContent;
+  };
+  const hasSession = async () => !!(await client.auth.getSession()).data.session;
   // Rien de personnel ne doit rester pour le compte suivant sur le même appareil (le code de verrouillage reste).
   const forgetUser = () => {
     forget();
-    const keys = ["carnet-prefs", "carnet-prefs-dirty", "carnet-unit", "carnet-hide-income", "carnet-hide-saving", "carnet-hidden", "carnet-payer", "carnet-category"];
+    const keys = [OUTBOX_KEY, "carnet-prefs", "carnet-prefs-dirty", "carnet-unit", "carnet-hide-income", "carnet-hide-saving", "carnet-hidden", "carnet-payer", "carnet-category"];
     if (localStorage.getItem("carnet-migrated")) keys.push("carnet-v2", "carnet-maison");
     keys.forEach(key => localStorage.removeItem(key));
   };
@@ -37,8 +54,16 @@
   const RULE = "Saisissez deux fois le même mot de passe : 12 caractères minimum, avec lettres et chiffres.";
 
   const readHousehold = async () => {
-    if (!navigator.onLine) return JSON.parse(localStorage.getItem(HOME_KEY) ?? "null");
-    const home = check(await client.rpc("my_household"))[0] ?? null;
+    const cached = () => JSON.parse(localStorage.getItem(HOME_KEY) ?? "null");
+    if (!navigator.onLine) return cached();
+    let home;
+    try {
+      if (!await hasSession()) throw new Error("Session indisponible");
+      home = check(await client.rpc("my_household"))[0] ?? null;
+    } catch (error) {
+      if (cached()) return cached();
+      throw error;
+    }
     if (home) localStorage.setItem(HOME_KEY, JSON.stringify(home));
     else forget();
     return home;
@@ -110,7 +135,7 @@
     });
 
     const enter = async () => {
-      const email = (await client.auth.getSession()).data.session?.user.email;
+      const email = navigator.onLine ? (await client.auth.getSession()).data.session?.user.email : localStorage.getItem(EMAIL_KEY);
       const previous = localStorage.getItem(EMAIL_KEY);
       if (email && previous && previous !== email) forgetUser();
       household = await readHousehold();
@@ -176,6 +201,7 @@
     });
 
     const signOut = async () => {
+      if (outbox().length && !confirm("Des saisies n'ont pas encore été envoyées et seront perdues. Se déconnecter quand même ?")) return;
       // Sans service worker actif, l'arrêt des notifications ne doit pas bloquer la déconnexion.
       await Promise.race([window.carnetPush?.stop().catch(() => {}), new Promise(done => setTimeout(done, 3000))]);
       await client.auth.signOut({ scope: "local" });
@@ -240,13 +266,17 @@
     });
 
     showMode();
-    client.auth.getSession().then(({ data }) => {
+    const offlineEntry = () => enter().catch(error => { screen.hidden = false; fail(message)(error); });
+    // Sans réseau, on ouvre le foyer déjà connu sur cet appareil ; les saisies partiront plus tard.
+    if (!navigator.onLine && localStorage.getItem(HOME_KEY) && !recovering) offlineEntry();
+    else client.auth.getSession().then(({ data, error: sessionError }) => {
       if (recovering && data.session) return askPassword();
       if (linkFailed) {
         history.replaceState(null, "", location.pathname);
         tell("Ce lien n'est plus valable. Demandez-en un nouveau avec « Mot de passe oublié ? ».");
       }
-      if (data.session) return enter().catch(error => { screen.hidden = false; fail(message)(error); });
+      if (data.session) return offlineEntry();
+      if (sessionError?.name === "AuthRetryableFetchError" && localStorage.getItem(HOME_KEY)) return offlineEntry();
       screen.hidden = false;
     });
   });
@@ -277,32 +307,76 @@
     metadata: { fromCache: false }
   });
 
-  const refresh = () => queue = queue.then(async () => {
+  const publish = () => {
+    const next = JSON.stringify(items);
+    localStorage.setItem(CACHE_KEY, next);
+    if (next !== shown) { shown = next; emit(); }
+  };
+
+  let refusedCount = 0;
+  // Envoie la file d'attente dans l'ordre. Renvoie les éléments que le serveur a refusés.
+  const flush = async () => {
+    const refused = new Map();
+    if (!navigator.onLine || !outbox().length || !await hasSession()) return refused;
+    for (const op of outbox()) {
+      const request = op.data ? client.from("items").upsert({ id: op.id, data: op.data }) : client.from("items").delete().eq("id", op.id);
+      const { error, status } = await request;
+      // Panne de réseau ou du serveur, session expirée : on garde la saisie pour plus tard.
+      if (error && (!status || status >= 500 || [401, 408, 429].includes(status))) break;
+      if (error) { refused.set(op.id, error.message); refusedCount++; }
+      keepOutbox(outbox().filter(x => x.seq !== op.seq));
+    }
+    return refused;
+  };
+
+  const serial = task => {
+    const result = queue.then(task);
+    queue = result.catch(() => {});
+    return result;
+  };
+
+  const sync = async () => {
     try {
-      items = await fetchAll();
+      await flush();
+      if (!await hasSession()) throw new Error("Session indisponible");
+      items = overlay(await fetchAll());
       const signed = await signInvoices();
       const next = JSON.stringify(items);
       localStorage.setItem(CACHE_KEY, next);
       if (next !== shown || signed || offline) { shown = next; offline = false; emit(); }
     } catch {
-      if (offline) return;
-      offline = true;
-      const cached = localStorage.getItem(CACHE_KEY);
-      if (!shown && cached) { items = JSON.parse(cached); shown = cached; emit(); }
-      onError?.();
+      if (!offline) {
+        offline = true;
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (!shown && cached) { items = overlay(JSON.parse(cached)); shown = JSON.stringify(items); emit(); }
+        if (navigator.onLine) onError?.();
+      }
     }
+    showSync(refusedCount);
+  };
+  const refresh = () => serial(sync);
+
+  // Toute écriture passe par la file : appliquée tout de suite à l'écran, envoyée dès que possible.
+  const write = (id, data) => serial(async () => {
+    const seq = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    keepOutbox([...outbox().filter(x => x.id !== id), { id, data, seq }]);
+    const before = items[id];
+    data ? (items[id] = data) : delete items[id];
+    const refused = await flush().catch(() => new Map());
+    if (refused.has(id)) {
+      before ? (items[id] = before) : delete items[id];
+      refusedCount--;
+      showSync(refusedCount);
+      throw new Error(refused.get(id));
+    }
+    publish();
+    showSync(refusedCount);
   });
 
   const shared = {
     doc: id => ({
-      set: async data => {
-        check(await client.from("items").upsert({ id, data }));
-        await refresh();
-      },
-      delete: async () => {
-        check(await client.from("items").delete().eq("id", id));
-        await refresh();
-      }
+      set: data => write(id, data),
+      delete: () => write(id, null)
     }),
     onSnapshot: (next, error) => {
       listener = next;
@@ -311,6 +385,8 @@
         if (!document.hidden) await refresh();
         setTimeout(poll, PERIOD);
       };
+      window.addEventListener("online", refresh);
+      window.addEventListener("offline", () => showSync(refusedCount));
       refresh().then(() => setTimeout(poll, PERIOD));
     }
   };

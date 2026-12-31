@@ -729,6 +729,15 @@ function groupNode(prefix, group, renderItem) {
   ]);
 }
 
+const dueDate = (f, index) => addMonths(f.start + "-" + String(f.day).padStart(2, "0"), index);
+// Prélèvements réellement passés : leur date est arrivée.
+function paidCount(f, today) {
+  const end = lastMonth(f);
+  let n = Math.max(0, monthsBetween(f.start, today.slice(0, 7)) + 1);
+  if (end) n = Math.min(n, Math.max(0, monthsBetween(f.start, end) + 1));
+  return n && dueDate(f, n - 1) > today ? n - 1 : n;
+}
+
 function renderDebits() {
   const month = currentMonth();
   const list = all("fixed").filter(f => !lastMonth(f) || lastMonth(f) >= month).sort((a, b) => a.day - b.day);
@@ -736,8 +745,11 @@ function renderDebits() {
   box.replaceChildren();
   if (!list.length) { box.append(el("p", "Aucun prélèvement. Choisissez « Fixe » ou « Échéances » en ajoutant une dépense.", "mute")); return; }
   const shown = currentMonth();
-  const total = debitsFor(shown).reduce((s, d) => s + d.amount, 0);
-  box.append(el("p", `${monthName(shown)} : ${euro(total)}`, "mute"));
+  const today = todayIso();
+  const due = debitsFor(shown);
+  const total = items => items.reduce((s, d) => s + d.amount, 0);
+  box.append(el("p", `${monthName(shown)} : ${euro(total(due))}`, "mute"),
+    el("p", `Déjà prélevé : ${euro(total(due.filter(d => d.date <= today)))} · À venir : ${euro(total(due.filter(d => d.date > today)))}`, "mute"));
   const renderItem = f => {
     const node = button("", () => editDebit(f));
     node.className = "tap";
@@ -747,15 +759,17 @@ function renderDebits() {
     node.append(top);
     const details = [f.organism, `le ${f.day} du mois`];
     if (f.count) {
-      const paid = Math.max(0, Math.min(f.count, monthsBetween(f.start, month) + 1));
-      details.push(`${paid}/${f.count}, reste ${f.count - paid}`, "fin " + monthName(lastMonth(f)));
+      const paid = paidCount(f, today);
+      const left = monthsBetween(f.start, lastMonth(f)) + 1 - paid;
+      details.push(`${paid}/${f.count} prélevés, reste ${left} (${euro(left * f.amount)})`, "fin " + monthName(lastMonth(f)));
       const bar = el("div", "", "bar ok");
       const fill = el("i");
       fill.style.width = (paid * 100 / f.count) + "%";
       bar.append(fill);
       node.append(bar);
     } else details.push(f.end ? "jusqu'en " + monthName(f.end) : "sans fin");
-    if (f.start > month) details.push("début " + monthName(f.start));
+    const next = paidCount(f, today);
+    if (!lastMonth(f) || next <= monthsBetween(f.start, lastMonth(f))) details.push("prochain le " + frDate(dueDate(f, next)));
     node.append(el("small", details.filter(Boolean).join(" · "), "mute"));
     return node;
   };

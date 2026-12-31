@@ -16,7 +16,7 @@ const cleanPrefs = p => ({
   tab: TABS.includes(p?.tab) ? p.tab : "money",
   hideIncome: p?.hideIncome === true,
   hideSaving: p?.hideSaving === true,
-  closed: Array.isArray(p?.closed) ? p.closed.filter(id => typeof id === "string" && /^[\w-]{1,80}$/.test(id)).slice(0, 100) : [],
+  opened: Array.isArray(p?.opened) ? p.opened.filter(id => typeof id === "string" && /^[\w-]{1,80}$/.test(id)).slice(0, 100) : [],
   hidden: Array.isArray(p?.hidden) ? p.hidden.filter(id => typeof id === "string" && /^[\w-]{1,80}$/.test(id)).slice(0, 50) : [],
   payer: typeof p?.payer === "string" ? p.payer.slice(0, 30) : "",
   category: typeof p?.category === "string" ? p.category.slice(0, 80) : ""
@@ -834,10 +834,10 @@ function budgetBlock(category, debits, childrenBudget, children = [], childDebit
   const month = ownBudget(category, "month"), week = ownBudget(category, "week");
   const members = [category, ...children], every = [...debits, ...childDebits];
   const tags = [members.some(c => ownBudget(c, "month")) && "Par mois", members.some(c => ownBudget(c, "week")) && "Par semaine", every.some(f => !f.count) && "Prélèvement", every.some(f => f.count) && "Échéance"].filter(Boolean);
-  const closed = prefs.closed.includes(category.id);
+  const closed = !prefs.opened.includes(category.id);
   const head = el("div", "", "budhead");
   const toggle = button("", () => {
-    savePrefs({ closed: closed ? prefs.closed.filter(id => id !== category.id) : [...prefs.closed, category.id] });
+    savePrefs({ opened: closed ? [...prefs.opened, category.id] : prefs.opened.filter(id => id !== category.id) });
     renderSummary();
   });
   toggle.className = "toggle";
@@ -883,7 +883,7 @@ function renderSummary() {
   box.replaceChildren();
   const tree = categoryTree(), debits = activeDebits();
   $("foldAll").hidden = !tree.length;
-  $("foldAll").textContent = tree.every(t => prefs.closed.includes(t.category.id)) ? "Tout déplier" : "Tout réduire";
+  $("foldAll").textContent = tree.some(t => prefs.opened.includes(t.category.id)) ? "Tout réduire" : "Tout déplier";
   if (!tree.length) { box.append(el("p", "Aucune catégorie.", "mute")); return; }
   const of = id => debits.filter(f => f.categoryId === id);
   for (const { category, children } of tree) {
@@ -907,8 +907,8 @@ function renderSummary() {
 
 $("foldAll").addEventListener("click", () => {
   const roots = categoryTree().map(t => t.category.id);
-  const all = roots.every(id => prefs.closed.includes(id));
-  savePrefs({ closed: all ? prefs.closed.filter(id => !roots.includes(id)) : [...new Set([...prefs.closed, ...roots])] });
+  // « Tout réduire » replie aussi les sous-catégories.
+  savePrefs({ opened: roots.some(id => prefs.opened.includes(id)) ? [] : roots });
   renderSummary();
 });
 

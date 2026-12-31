@@ -189,6 +189,8 @@ nav button{font-size:13px}
 #outlook h3{margin:14px 0 4px;font-size:15px}
 .ending{padding:6px 0;border-bottom:1px solid var(--line)}.ending small{display:block}
 #outlook>small{display:block;margin-top:8px}
+body{overscroll-behavior-y:contain}
+#pull{position:fixed;z-index:8;left:50%;top:calc(env(safe-area-inset-top) + 8px);padding:8px 16px;border-radius:20px;background:var(--card);color:var(--accent);box-shadow:0 4px 14px #0004;font-size:14px;font-weight:600;white-space:nowrap;pointer-events:none}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -263,6 +265,7 @@ nav button{font-size:13px}
 <button type="button" class="primary" id="profileClose">Fermer</button>
 </div>
 </dialog>
+<div id="pull" role="status" hidden></div>
 <p id="status" role="status" class="mute">Chargement des données...</p>
 <p id="sync" role="status" hidden></p>
 
@@ -439,6 +442,7 @@ nav button{font-size:13px}
 <script src="cloud.js"></script>
 <script src="app.js"></script>
 <script src="lock.js"></script>
+<script src="refresh.js"></script>
 <script src="boot.js"></script>
 </body>
 </html>

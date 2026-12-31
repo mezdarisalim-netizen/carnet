@@ -21,6 +21,16 @@ export function reminders(id, d, now) {
   const add = (key, body) => list.push({ key: `${id}:${key}`, title: d.name, body });
   const daysUntil = (iso) => Math.round((parseIso(iso) - parseIso(now)) / DAY);
 
+  if (d.type === "contrat") {
+    let end = d.date, limit = addMonths(end, -d.months);
+    for (let year = 1; limit < now && year < 200; year++) {
+      end = addMonths(d.date, 12 * year);
+      limit = addMonths(end, -d.months);
+    }
+    const days = daysUntil(limit);
+    if (days <= 30) add(`resiliation:${limit}:${days <= 7 ? 7 : 30}`, `Dernier jour pour résilier ${when(days)} (${frDate(limit)}).`);
+    return list;
+  }
   if (d.type !== "voiture") {
     const end = addMonths(d.date, d.months);
     const days = daysUntil(end);

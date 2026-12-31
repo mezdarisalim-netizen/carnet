@@ -257,6 +257,9 @@ nav button{font-size:13px}
 <div id="money">
 <div class="column">
 <section class="card" id="leftover" aria-label="Reste à vivre"></section>
+<div id="quick" class="links" aria-label="Saisie rapide" hidden></div>
+<input id="search" type="search" placeholder="🔍 Rechercher : libellé, commerçant, montant" aria-label="Rechercher une dépense" autocomplete="off">
+<section class="card" id="results" hidden></section>
 <div class="switch" role="group" aria-label="Période"><button type="button" data-period="week" aria-pressed="false">Par semaine</button><button type="button" data-period="month" aria-pressed="true">Par mois</button></div>
 <div class="between"><button type="button" id="previous" aria-label="Période précédente">&lt;</button><strong id="periodLabel"></strong><button type="button" id="next" aria-label="Période suivante">&gt;</button></div>
 <div class="donut"><svg id="pie" viewBox="-1.02 -1.02 2.04 2.04" role="img" aria-label="Répartition des dépenses par catégorie"></svg><div><strong id="donutTotal"></strong><span class="mute">dépensés</span></div></div>
@@ -279,7 +282,7 @@ nav button{font-size:13px}
 </div>
 
 <div id="care" hidden>
-<h2>Garanties et entretien</h2>
+<h2>Garanties, entretien et contrats</h2>
 <div id="equipmentList"></div>
 </div>
 
@@ -354,10 +357,10 @@ nav button{font-size:13px}
 </form></dialog>
 <dialog id="equipmentBox"><form id="equipmentForm" novalidate>
 <h3 id="equipmentTitle">Équipement</h3>
-<label>Type<select id="type"><option value="appareil">Électroménager / appareil</option><option value="voiture">Voiture</option></select></label>
+<label>Type<select id="type"><option value="appareil">Électroménager / appareil</option><option value="voiture">Voiture</option><option value="contrat">Assurance / forfait (résiliation)</option></select></label>
 <label>Nom<input id="name" maxlength="80"></label>
-<label>Date d'achat<input id="date" type="date"></label>
-<label id="monthsLabel">Durée de garantie (mois)<input id="months" type="number" min="0" max="240" value="24"></label>
+<label><span id="dateLabel">Date d'achat</span><input id="date" type="date"></label>
+<label id="monthsLabel"><span id="monthsText">Durée de garantie (mois)</span><input id="months" type="number" min="0" max="240" value="24"></label>
 <div id="carFields" hidden>
 <label>Kilométrage actuel<input id="km" type="number" min="0" max="2000000"></label>
 <label>Entretien dans (km)<input id="inKm" type="number" min="0" max="500000"></label>

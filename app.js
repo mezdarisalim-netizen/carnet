@@ -273,6 +273,9 @@ const toggleCar = () => {
   const car = $("type").value === "voiture";
   $("carFields").hidden = !car;
   $("monthsLabel").hidden = car;
+  const contract = $("type").value === "contrat";
+  $("dateLabel").textContent = contract ? "Date d'échéance du contrat" : "Date d'achat";
+  $("monthsText").textContent = contract ? "Préavis (mois)" : "Durée de garantie (mois)";
 };
 const optionalNumber = id => $(id).value === "" ? undefined : Number($(id).value);
 
@@ -338,7 +341,25 @@ function calendarLink(label, title, iso) {
   return link;
 }
 
+// Contrat reconduit chaque année : la prochaine date limite pour résilier.
+function cancellation(d) {
+  const today = todayIso();
+  let end = d.date, limit = addMonths(end, -d.months);
+  for (let year = 1; limit < today && year < 200; year++) {
+    end = addMonths(d.date, 12 * year);
+    limit = addMonths(end, -d.months);
+  }
+  return { end, limit };
+}
+
+function contractState(d) {
+  const { end, limit } = cancellation(d), days = daysUntil(limit);
+  const lines = [[`Échéance le ${frDate(end)} (préavis ${d.months} mois)`, "mute"], [`Résiliez avant le ${frDate(limit)} : ${days} jours restants`, days <= 30 ? "warn" : "ok"]];
+  return { end: limit, lines, alerts: days <= 30 ? [`à résilier avant le ${frDate(limit)}`] : [], links: days > 30 ? [calendarLink("Rappel résiliation", "Résiliation possible dans 30 jours : " + d.name, limit)] : [] };
+}
+
 function equipmentState(d) {
+  if (d.type === "contrat") return contractState(d);
   const car = d.type === "voiture";
   const end = car ? d.serviceDate ?? "9999-12-31" : addMonths(d.date, d.months);
   const lines = [], alerts = [], links = [];
@@ -883,6 +904,8 @@ function render() {
   renderExpenses();
   renderDetail();
   renderLeftover();
+  renderQuick();
+  renderSearch();
   renderTrips();
   renderReport();
   budgetAlerts(alerts);
@@ -1059,7 +1082,10 @@ $("stopFixed").addEventListener("click", async () => {
   } catch { fail("expense", "Enregistrement impossible."); }
 });
 document.querySelectorAll("[data-close]").forEach(node => node.addEventListener("click", () => closeForm(node.dataset.close)));
-$("type").addEventListener("change", toggleCar);
+$("type").addEventListener("change", () => {
+  toggleCar();
+  if (!editing.equipment) $("months").value = $("type").value === "contrat" ? 2 : 24;
+});
 let weekChosen = false;
 $("expenseWeek").addEventListener("change", () => { weekChosen = true; });
 $("expenseDate").addEventListener("change", () => {
@@ -1336,6 +1362,57 @@ function renderLeftover() {
   if (!masked && days > 0 && rest > 0) box.append(el("p", `soit ${euro(Math.floor(rest / days))} par jour jusqu'au ${frDate(monthEnd(month))}`, "mute"));
   box.append(amountLine("Ressources", income, "", hideIncome()), amountLine("Déjà dépensé", sumAmounts(done)), amountLine("Prélèvements à venir", sumAmounts(upcoming)));
 }
+
+// Saisie rapide : les achats les plus fréquents, il ne reste que le montant à taper.
+function renderQuick() {
+  const groups = new Map();
+  for (const e of all("expense").sort((a, b) => b.date.localeCompare(a.date))) {
+    if (!docs.has(e.categoryId)) continue;
+    const key = e.categoryId + "|" + (e.note ?? "").trim().toLowerCase();
+    const group = groups.get(key) ?? { categoryId: e.categoryId, note: (e.note ?? "").trim(), count: 0 };
+    group.count++;
+    groups.set(key, group);
+  }
+  const frequent = [...groups.values()].filter(g => g.count > 1).sort((a, b) => b.count - a.count).slice(0, 4);
+  $("quick").hidden = !frequent.length;
+  $("quick").style.gap = "8px";
+  $("quick").replaceChildren(...frequent.map(g => {
+    const category = docs.get(g.categoryId);
+    return button(`${iconOf(category)} ${g.note || category.name}`, () => {
+      editExpense();
+      $("expenseCategory").value = g.categoryId;
+      $("note").value = g.note;
+      $("amount").focus();
+    });
+  }));
+}
+
+const plain = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function renderSearch() {
+  const words = plain($("search").value.trim()).split(/\s+/).filter(Boolean);
+  const box = $("results");
+  box.hidden = !words.length;
+  if (!words.length) return;
+  const found = [...all("expense"), ...all("fixed")].filter(d => {
+    const category = docs.get(d.categoryId);
+    const text = plain([d.note, d.payer, d.product, d.organism, category?.name, docs.get(category?.parentId)?.name,
+      (d.amount / 100).toFixed(2), (d.amount / 100).toFixed(2).replace(".", ","), d.date ? frDate(d.date) : ""].filter(Boolean).join(" "));
+    return words.every(word => text.includes(word));
+  }).sort((a, b) => (b.date ?? b.start).localeCompare(a.date ?? a.start));
+  const rows = found.slice(0, 30).map(d => {
+    const debit = d.kind === "fixed";
+    const item = button("", () => debit ? editDebit(d) : editExpense(d));
+    item.className = "tap";
+    const top = el("span", "", "between");
+    top.append(el("span", (debit ? debitName(d) : d.note) || docs.get(d.categoryId)?.name || "Dépense"), el("strong", euro(d.amount) + " ✎", "num"));
+    const info = [debit ? `prélèvement le ${d.day} depuis ${monthName(d.start)}` : frDate(d.date), docs.get(d.categoryId)?.name, d.payer];
+    item.append(top, el("small", info.filter(Boolean).join(" · "), "mute"));
+    return item;
+  });
+  const count = `${found.length} résultat${found.length > 1 ? "s" : ""}${found.length > 30 ? " (30 affichés, précisez la recherche)" : ""}`;
+  box.replaceChildren(el("p", count, "mute"), ...rows);
+}
+$("search").addEventListener("input", renderSearch);
 
 // Mois choisi face au mois précédent et au même mois de l'an dernier.
 // Pour le mois en cours, les trois sont arrêtés à la même date.

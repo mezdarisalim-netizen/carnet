@@ -50,7 +50,7 @@ export function reminders(id, d, now) {
   return list;
 }
 
-// Memes regles que l'application (app.js).
+// Memes regles que l'application (calcul.js).
 const lastMonth = (f) => [f.count ? shiftMonth(f.start, f.count - 1) : null, f.end].filter(Boolean).sort()[0] ?? null;
 function debitsFor(fixed, month) {
   return fixed.filter((f) => month >= f.start && (!lastMonth(f) || month <= lastMonth(f))).map((f) => ({

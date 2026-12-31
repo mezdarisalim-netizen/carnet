@@ -1,9 +1,9 @@
 "use strict";
-const CACHE = "carnet-cloud-v34";
-const FILES = ["./", "index.html", "app.js", "lock.js", "supabase.js", "config.js", "cloud.js", "push.js", "boot.js", "refresh.js", "manifest.webmanifest", "icon-180.png", "logo.png", "icon-512.png"];
+const CACHE = "carnet-cloud-v35";
+const FILES = ["./", "index.html", "calcul.js", "core.js", "accueil.js", "depenses.js", "budgets.js", "bilan.js", "vacances.js", "entretien.js", "profil.js", "main.js", "lock.js", "supabase.js", "config.js", "cloud.js", "push.js", "boot.js", "refresh.js", "manifest.webmanifest", "icon-180.png", "logo.png", "icon-512.png"];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(file => new Request(file, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
@@ -15,7 +15,7 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET" || new URL(event.request.url).origin !== location.origin) return;
   const cached = () => caches.match(event.request, { ignoreSearch: true });
-  const network = fetch(event.request).then(response => {
+  const network = fetch(event.request, { cache: "no-cache" }).then(response => {
     if (response.ok) {
       const copy = response.clone();
       event.waitUntil(caches.open(CACHE).then(cache => cache.put(event.request, copy)));

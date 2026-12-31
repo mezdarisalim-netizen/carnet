@@ -1188,7 +1188,7 @@ function renderReport() {
   const monthExpenses = expensesWith([month]).filter(e => monthOf(e) === month);
   const income = incomeFor(month);
   renderCompare(month);
-  renderOutlook();
+  renderOutlook(month);
   renderActual(income, total(monthExpenses), months.map(m => ({ month: m, income: incomeFor(m), spent: total(expenses.filter(e => monthOf(e) === m)) })).filter(r => r.income));
   renderForecast(income, monthExpenses);
   renderFamilies(expenses, total(expenses), month);
@@ -1488,13 +1488,12 @@ function renderCompare(month) {
     el("small", (partial ? `Mois en cours : les trois colonnes sont arrêtées au ${dayMonth(today)}. ` : "") + "L'écart indique ce que le mois choisi a coûté en plus (+) ou en moins (−).", "mute"));
 }
 
-// Les 3 mois à venir : un mois par colonne, puis les prélèvements qui se terminent.
+// Les 3 mois qui suivent le mois choisi : un mois par colonne, puis les prélèvements qui se terminent.
 const wholeEuro = cents => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 
-function renderOutlook() {
-  const current = currentMonth();
+function renderOutlook(selected) {
   const columns = [1, 2, 3].map(n => {
-    const month = shiftMonth(current, n), income = incomeFor(month);
+    const month = shiftMonth(selected, n), income = incomeFor(month);
     const list = expensesWith([month]).filter(e => monthOf(e) === month);
     const debits = sumAmounts(list.filter(e => e.fixedId));
     const planned = forecast(list).reduce((s, r) => s + r.planned, 0);
@@ -1522,7 +1521,7 @@ function renderOutlook() {
     line("Reste", c => !c.income ? el("strong", "—") : hideSaving() || hideIncome() ? el("strong", "••••")
       : el("strong", wholeEuro(c.rest), "num " + (c.rest < 0 ? "bad" : "ok")), "rest")
   ];
-  const ends = all("fixed").filter(f => lastMonth(f) && lastMonth(f) >= f.start && lastMonth(f) >= current && lastMonth(f) <= shiftMonth(current, 2))
+  const ends = all("fixed").filter(f => lastMonth(f) && lastMonth(f) >= f.start && lastMonth(f) >= selected && lastMonth(f) <= shiftMonth(selected, 2))
     .sort((a, b) => lastMonth(a).localeCompare(lastMonth(b)))
     .map(f => {
       const node = el("div", "", "between ending");

@@ -72,7 +72,7 @@ function renderLeftover() {
 function renderQuick() {
   const groups = new Map();
   for (const e of all("expense").sort((a, b) => b.date.localeCompare(a.date))) {
-    if (!docs.has(e.categoryId)) continue;
+    if (!docs.has(e.categoryId) || e.equipmentId) continue;
     const key = e.categoryId + "|" + (e.note ?? "").trim().toLowerCase();
     const group = groups.get(key) ?? { categoryId: e.categoryId, note: (e.note ?? "").trim(), count: 0 };
     group.count++;

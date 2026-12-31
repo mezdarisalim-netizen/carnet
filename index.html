@@ -216,6 +216,10 @@ nav button[aria-pressed="true"] svg{stroke-width:2.3}
 .menu details>div{display:grid;gap:8px;padding:0 10px 10px}
 .menu details label,.menu details p{margin:0}
 #notify:not([hidden])~.localonly,#people:not([hidden])~.localonly{display:none}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin-bottom:10px}.checks .check{font-size:.875rem}
+.recap{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
+.recap th,.recap td{padding:8px 4px;text-align:right;border-bottom:1px solid var(--line)}.recap th{font-size:.8125rem;color:var(--mute)}
+.recap tr>:first-child{text-align:left;overflow-wrap:anywhere}.recap tr.total td{font-weight:700;border-bottom:0}
 </style>
 <meta name="theme-color" content="#14645a">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -362,6 +366,10 @@ nav button[aria-pressed="true"] svg{stroke-width:2.3}
 
 <div id="care" hidden>
 <h2>Garanties, entretien et contrats</h2>
+<section class="card" id="serviceYearBox" hidden>
+<div class="between"><button type="button" id="servicePrevious" aria-label="Année précédente">&lt;</button><strong>Dépenses d'entretien <span id="serviceYearLabel"></span></strong><button type="button" id="serviceNext" aria-label="Année suivante">&gt;</button></div>
+<div id="serviceRecap"></div>
+</section>
 <div id="equipmentList"></div>
 </div>
 
@@ -444,6 +452,29 @@ nav button[aria-pressed="true"] svg{stroke-width:2.3}
 <p class="bad" id="categoryError" role="alert"></p>
 <div class="actions"><button type="button" data-close="category">Annuler</button><button class="primary" id="categorySubmit">Enregistrer</button></div>
 <div class="actions"><button type="button" class="bad" id="categoryDelete">Supprimer</button></div>
+</form></dialog>
+<dialog id="serviceBox"><form id="serviceForm" novalidate>
+<h3 id="serviceTitle">Intervention</h3>
+<p class="mute" id="serviceSubject"></p>
+<label>Date<input id="serviceDate" type="date"></label>
+<div id="serviceCar">
+<p class="mute"><small>Pièces changées</small></p>
+<div id="serviceChecks" class="checks"></div>
+<label>Compteur à l'intervention (km)<input id="serviceKm" type="number" min="0" max="2000000" inputmode="numeric"></label>
+<div class="pair"><label>Prochain dans (km)<input id="serviceEvery" type="number" min="0" max="500000" inputmode="numeric" placeholder="Ex. : 15000"></label>
+<label>Ou dans (années)<input id="serviceYears" type="number" min="0" max="10" step="0.5"></label></div>
+<p class="ok" id="serviceNextKm" role="status"></p>
+</div>
+<label><span id="servicePartsText">Autres pièces ou travaux</span><input id="serviceParts" maxlength="200"></label>
+<label>Montant de la facture (€)<input id="serviceAmount" type="number" min="0" step="0.01" inputmode="decimal"></label>
+<label>Prix de la réparation, en plus de la facture (€)<input id="serviceRepair" type="number" min="0" step="0.01" inputmode="decimal"></label>
+<p class="between"><span>Total</span><strong id="serviceTotal"></strong></p>
+<label>Catégorie<select id="serviceCategory"></select></label>
+<label>Budget de la semaine<select id="serviceWeek"></select></label>
+<label id="serviceInvoiceLabel">Photo ou PDF de la facture<input id="serviceInvoice" type="file" accept="image/*,application/pdf"></label>
+<p class="bad" id="serviceError" role="alert"></p>
+<div class="actions"><button type="button" data-close="service">Annuler</button><button class="primary" id="serviceSubmit">Enregistrer</button></div>
+<div class="actions"><button type="button" class="bad" id="serviceDelete">Supprimer</button></div>
 </form></dialog>
 <dialog id="equipmentBox"><form id="equipmentForm" novalidate>
 <h3 id="equipmentTitle">Équipement</h3>

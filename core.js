@@ -68,7 +68,7 @@ async function syncPrefs() {
 
 let period = prefs.period;
 let offset = 0;
-const editing = { equipment: null, expense: null, category: null, income: null, trip: null };
+const editing = { equipment: null, expense: null, category: null, income: null, trip: null, service: null };
 
 const ICONS = ["🏠", "🔑", "⚡", "💧", "📶", "🛡️", "🛒", "🍽️", "🥖", "🚗", "⛽", "🔧", "🅿️", "🚌", "✈️", "❤️", "💊", "🩺", "🎉", "🏋️", "🎬", "📺", "🎮", "👨‍👩‍👧", "🧒", "👕", "🎓", "🐾", "🎁", "💼", "🧾", "🏦", "💳", "📱", "🛋️", "🔨", "🌿", "📦", "📉", "🛍️", "💰", "🧺", "🥩", "☂️", "🚘", "🍼", "🏷️"];
 const DEFAULT_ICONS = {
@@ -116,7 +116,9 @@ const validators = {
   trip: d => isText(d.name) && isDate(d.start) && isDate(d.end) && d.end >= d.start && Array.isArray(d.lines) && d.lines.length <= 30
     && d.lines.every(l => !!l && isText(l.label) && isCount(l.amount, 1e11) && typeof l.daily === "boolean"),
   income: d => isText(d.name) && isCount(d.amount, 1e11) && d.amount > 0 && isMonth(d.start) && typeof d.monthly === "boolean" && isOptional(d.end, isMonth),
-  expense: d => isOptional(d.tripId, isText) && isOptional(d.week, isDate) && isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && d.amount > 0 && isDate(d.date)
+  expense: d => isOptional(d.tripId, isText) && isOptional(d.week, isDate) && isOptional(d.payer, v => typeof v === "string" && v.length <= 30) && isOptional(d.month, v => /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) && isText(d.categoryId) && isCount(d.amount, 1e11) && (d.amount > 0 || !!d.equipmentId) && isDate(d.date)
+    && isOptional(d.equipmentId, isText) && isOptional(d.parts, v => typeof v === "string" && v.length <= 300)
+    && isOptional(d.repair, v => isCount(v, 1e11)) && isOptional(d.atKm, v => isCount(v, 2000000)) && isOptional(d.nextKm, v => isCount(v, 2500000))
 };
 const isDoc = d => !!d && typeof d.id === "string" && /^[\w-]{1,80}$/.test(d.id) && !!validators[d.kind]?.(d);
 const clean = d => JSON.parse(JSON.stringify(d));
@@ -239,7 +241,7 @@ function row(...nodes) {
   return node;
 }
 
-const TITLES = { expense: ["Nouvelle dépense", "Modifier la dépense"], category: ["Nouvelle catégorie", "Modifier la catégorie"], equipment: ["Nouvel équipement", "Modifier l'équipement"], income: ["Nouvelle ressource", "Modifier la ressource"], trip: ["Nouvelles vacances", "Modifier les vacances"] };
+const TITLES = { expense: ["Nouvelle dépense", "Modifier la dépense"], category: ["Nouvelle catégorie", "Modifier la catégorie"], equipment: ["Nouvel équipement", "Modifier l'équipement"], income: ["Nouvelle ressource", "Modifier la ressource"], trip: ["Nouvelles vacances", "Modifier les vacances"], service: ["Nouvelle intervention", "Modifier l'intervention"] };
 const fail = (kind, text) => { $(kind + "Error").textContent = text; };
 
 function openForm(kind, id = null) {

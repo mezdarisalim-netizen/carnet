@@ -21,10 +21,10 @@ async function removeDoc(kind, id) {
   }
   await store.remove(id);
   closeForm(kind);
-  if (kind === "equipment") await removeAsset(doc?.invoice);
+  await removeAsset(doc?.invoice);
 }
 
-for (const kind of ["equipment", "expense", "category", "income", "trip"]) {
+for (const kind of ["equipment", "expense", "category", "income", "trip", "service"]) {
   $(kind + "Delete").addEventListener("click", async () => {
     const node = $(kind + "Delete");
     if (node.textContent === "Supprimer") { node.textContent = "Confirmer la suppression"; return; }

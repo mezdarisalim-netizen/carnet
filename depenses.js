@@ -255,6 +255,8 @@ function editDebit(f) {
 }
 
 function editExpense(e) {
+  // Une intervention d'entretien se modifie dans son propre formulaire.
+  if (e?.equipmentId && !e.debit && docs.has(e.equipmentId)) { editService(docs.get(e.equipmentId), e); return; }
   if (!all("category").length) { say("Créez d'abord une catégorie."); return; }
   openForm("expense", e?.id ?? null);
   const options = [];

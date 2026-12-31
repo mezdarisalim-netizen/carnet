@@ -16,6 +16,7 @@ const cleanPrefs = p => ({
   tab: TABS.includes(p?.tab) ? p.tab : "money",
   hideIncome: p?.hideIncome === true,
   hideSaving: p?.hideSaving === true,
+  closed: Array.isArray(p?.closed) ? p.closed.filter(id => typeof id === "string" && /^[\w-]{1,80}$/.test(id)).slice(0, 100) : [],
   hidden: Array.isArray(p?.hidden) ? p.hidden.filter(id => typeof id === "string" && /^[\w-]{1,80}$/.test(id)).slice(0, 50) : [],
   payer: typeof p?.payer === "string" ? p.payer.slice(0, 30) : "",
   category: typeof p?.category === "string" ? p.category.slice(0, 80) : ""
@@ -818,21 +819,42 @@ const activeDebits = () => {
   return all("fixed").filter(f => !lastMonth(f) || lastMonth(f) >= month).sort((a, b) => b.amount - a.amount);
 };
 
-function budgetBlock(category, debits, childrenBudget, children = [], childDebits = []) {
+function editButton(category) {
+  const node = button("", () => editCategory(category));
+  node.className = "edit";
+  node.setAttribute("aria-label", "Modifier la catégorie " + category.name);
+  const icon = svg("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  icon.append(svg("path", { d: "M12 20h9" }), svg("path", { d: "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" }));
+  node.append(icon);
+  return node;
+}
+
+// En-tête : toucher le nom réduit ou déplie, le bouton crayon modifie (nom, icône, budget).
+function budgetBlock(category, debits, childrenBudget, children = [], childDebits = [], content = []) {
   const month = ownBudget(category, "month"), week = ownBudget(category, "week");
   const members = [category, ...children], every = [...debits, ...childDebits];
   const tags = [members.some(c => ownBudget(c, "month")) && "Par mois", members.some(c => ownBudget(c, "week")) && "Par semaine", every.some(f => !f.count) && "Prélèvement", every.some(f => f.count) && "Échéance"].filter(Boolean);
-  const node = button("", () => editCategory(category));
-  node.className = "tap";
-  const top = el("span", "", "line");
-  top.append(badge(category), el("span", category.name), el("strong", "✎"));
+  const closed = prefs.closed.includes(category.id);
+  const head = el("div", "", "budhead");
+  const toggle = button("", () => {
+    savePrefs({ closed: closed ? prefs.closed.filter(id => id !== category.id) : [...prefs.closed, category.id] });
+    renderSummary();
+  });
+  toggle.className = "toggle";
+  toggle.setAttribute("aria-expanded", String(!closed));
+  const total = month || childrenBudget || week;
+  const chevron = el("span", closed ? "▸" : "▾", "chev");
+  toggle.append(chevron, badge(category), el("span", category.name, "name2"), el("small", total ? euro(total) + (!month && !childrenBudget ? " / sem." : "") : "", "num mute"));
+  head.append(toggle, editButton(category));
+  if (closed) return [head];
+
   const list = el("span", "", "tags");
   list.append(...(tags.length ? tags : ["Sans budget"]).map(t => el("span", t, "tag")));
-  node.append(top, list);
+  const body = [list];
   const amount = (label, value) => {
     const line = el("span", "", "between");
     line.append(el("small", label, "mute"), el("strong", euro(value), "num"));
-    node.append(line);
+    body.push(line);
   };
   if (month) amount("Budget par mois", month);
   if (week) amount("Budget par semaine", week);
@@ -845,33 +867,47 @@ function budgetBlock(category, debits, childrenBudget, children = [], childDebit
     const item = button("", () => editDebit(f));
     item.className = "tap debit";
     const line = el("span", "", "between");
-    line.append(el("small", `${f.count ? "Échéance" : "Prélèvement"} : ${debitName(f)}`), el("strong", euro(f.amount) + " ✎", "num"));
+    line.append(el("small", `${f.count ? "Échéance" : "Prélèvement"} : ${debitName(f)}`), el("strong", euro(f.amount) + " ›", "num"));
     const end = lastMonth(f);
     item.append(line, el("small", [`le ${f.day} du mois`, f.start > currentMonth() ? "début " + monthName(f.start) : "", end ? "fin " + monthName(end) : ""].filter(Boolean).join(" · "), "mute"));
     return item;
   });
-  return [node, ...rows];
+  return [head, ...body, ...rows, ...content];
 }
 
 function renderSummary() {
   const box = $("summary");
   box.replaceChildren();
   const tree = categoryTree(), debits = activeDebits();
+  $("foldAll").hidden = !tree.length;
+  $("foldAll").textContent = tree.every(t => prefs.closed.includes(t.category.id)) ? "Tout déplier" : "Tout réduire";
   if (!tree.length) { box.append(el("p", "Aucune catégorie.", "mute")); return; }
   const of = id => debits.filter(f => f.categoryId === id);
   for (const { category, children } of tree) {
     const card = el("section", "", "card");
-    card.append(...budgetBlock(category, of(category.id), children.reduce((s, c) => s + budgetOf(c, "month"), 0), children, children.flatMap(c => of(c.id))));
+    const content = [];
     if (children.length) {
       const group = el("details");
       group.open = openGroups.has(category.id);
       group.addEventListener("toggle", () => group.open ? openGroups.add(category.id) : openGroups.delete(category.id));
-      group.append(el("summary", `Sous-catégories (${children.length})`), ...children.flatMap(c => budgetBlock(c, of(c.id), 0)));
-      card.append(group);
+      group.append(el("summary", `Sous-catégories (${children.length})`), ...children.map(c => {
+        const node = el("div", "", "sub");
+        node.append(...budgetBlock(c, of(c.id), 0));
+        return node;
+      }));
+      content.push(group);
     }
+    card.append(...budgetBlock(category, of(category.id), children.reduce((s, c) => s + budgetOf(c, "month"), 0), children, children.flatMap(c => of(c.id)), content));
     box.append(card);
   }
 }
+
+$("foldAll").addEventListener("click", () => {
+  const roots = categoryTree().map(t => t.category.id);
+  const all = roots.every(id => prefs.closed.includes(id));
+  savePrefs({ closed: all ? prefs.closed.filter(id => !roots.includes(id)) : [...new Set([...prefs.closed, ...roots])] });
+  renderSummary();
+});
 
 function renderExpenses() {
   const [from, to] = range(period, offset);

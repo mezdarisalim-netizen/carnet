@@ -170,6 +170,16 @@ nav button{min-width:0;padding-left:4px;padding-right:4px}
 #backup::before{content:"📥";margin-right:8px}#restore::before{content:"♻️";margin-right:8px}#saveSwitchDay::before{content:"💾";margin-right:8px}#incomes::before{content:"💶";margin-right:8px}#people::before{content:"👥";margin-right:8px}#notify::before{content:"🔔";margin-right:8px}#invite::before{content:"✉️";margin-right:8px}#lockButton::before{content:"🔒";margin-right:8px}#changePassword::before{content:"🔑";margin-right:8px}#logout::before{content:"🚪";margin-right:8px}#profileClose::before{content:"✖️";margin-right:8px}
 .menu button{text-align:left;padding-left:14px}.menu .check{padding-left:14px}
 nav button{font-size:13px}
+#budgets .actions{margin:0 0 10px}
+.budhead{display:flex;align-items:center;gap:8px}
+.budhead .toggle{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;border:0;background:none;padding:4px 0}
+.budhead .toggle>.name2{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
+.budhead .toggle>.chev{width:14px;color:var(--mute)}
+.budhead .toggle small{font-weight:400}
+.edit{flex:none;width:48px;height:48px;padding:0;border:0;border-radius:14px;background:var(--accent);color:var(--card);display:flex;align-items:center;justify-content:center}
+.edit svg{width:22px;height:22px}
+.sub{border-top:1px solid var(--line);padding:8px 0}
+.sub .edit{width:44px;height:44px;background:var(--line);color:var(--accent)}
 #sync{background:var(--line);border-radius:12px;padding:8px 12px;margin-top:10px;font-size:14px}
 .cmp{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,78px));gap:6px;align-items:start;text-align:right;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 0}
 .cmp+.cmp{border-top:1px solid var(--line)}.cmp>:first-child{text-align:left;overflow-wrap:anywhere}.cmp small{display:block;font-size:12px}
@@ -277,7 +287,8 @@ nav button{font-size:13px}
 
 <div id="budgets" hidden>
 <h2>Catégories et budgets</h2>
-<p class="mute">Touchez un montant pour le modifier.</p>
+<p class="mute">Touchez une catégorie pour la réduire ou la déplier.</p>
+<div class="actions"><button type="button" id="foldAll">Tout réduire</button></div>
 <div id="summary"></div>
 </div>
 
